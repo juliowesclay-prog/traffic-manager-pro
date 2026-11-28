@@ -5,13 +5,25 @@
 
 /** Permissões da Meta que o módulo pede. As duas primeiras são obrigatórias. */
 export const META_REQUIRED_SCOPES = ["ads_read", "ads_management"] as const;
-export const META_OPTIONAL_SCOPES = ["business_management"] as const;
+export const META_OPTIONAL_SCOPES = [
+  "business_management",
+  // Nova campanha: a página (e o Instagram) que assina os anúncios.
+  "pages_show_list",
+  "pages_read_engagement",
+  "pages_manage_ads",
+  "instagram_basic",
+] as const;
 export const META_SCOPES = [...META_REQUIRED_SCOPES, ...META_OPTIONAL_SCOPES];
 
 export const META_SCOPE_LABELS: Record<string, string> = {
   ads_read: "Ler campanhas, anúncios e resultados",
-  ads_management: "Gerenciar anúncios (pausar, ajustar orçamento — sempre com aprovação no Traffic Manager Pro)",
+  ads_management:
+    "Gerenciar anúncios (pausar, ajustar orçamento — sempre com aprovação no Traffic Manager Pro)",
   business_management: "Ver as contas de anúncio do Gerenciador de Negócios",
+  pages_show_list: "Ver as páginas do Facebook",
+  pages_read_engagement: "Ler dados básicos das páginas",
+  pages_manage_ads: "Criar anúncios assinados pela página",
+  instagram_basic: "Usar o perfil do Instagram nos anúncios",
 };
 
 /** Permissões obrigatórias que a Meta NÃO concedeu (a pessoa pode desmarcar na tela da Meta). */

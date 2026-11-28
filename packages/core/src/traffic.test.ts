@@ -43,7 +43,9 @@ describe("Gestor de Tráfego: conexão com a Meta", () => {
     const u = new URL(metaAuthorizeUrl(base));
     expect(u.origin + u.pathname).toBe("https://www.facebook.com/v24.0/dialog/oauth");
     expect(u.searchParams.get("state")).toBe("abc");
-    expect(u.searchParams.get("scope")).toBe("ads_read,ads_management,business_management");
+    expect(u.searchParams.get("scope")).toBe(
+      "ads_read,ads_management,business_management,pages_show_list,pages_read_engagement,pages_manage_ads,instagram_basic",
+    );
     expect(u.searchParams.get("redirect_uri")).toBe("https://x/cb");
     const c = new URL(metaAuthorizeUrl({ ...base, configId: "999" }));
     expect(c.searchParams.get("config_id")).toBe("999");
