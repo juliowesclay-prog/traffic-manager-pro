@@ -53,6 +53,14 @@ test("prepara: Meta conectada e criativo aprovado", async ({ page }) => {
   const acc = page.getByTestId(`conta-${ACCOUNT}`);
   if (!(await acc.textContent())?.includes("em uso")) await acc.getByRole("button").click();
   await expect(acc).toContainText("em uso");
+  // Passo a passo dos primeiros passos fica na Conexão Meta, com links diretos para a Meta.
+  const guide = page.getByTestId("primeiros-passos");
+  await expect(guide).toContainText("Página do Facebook ligada à conta");
+  await expect(guide.getByRole("link", { name: /Central de Cobranças e Pagamentos/ })).toHaveAttribute(
+    "href",
+    "https://business.facebook.com/billing_hub/payment_settings?asset_id=1000000000000001",
+  );
+  await expect(guide).toContainText("/privacidade#exclusao");
 
   await page.goto("/admin/marketing/canva");
   await page.getByRole("button", { name: "Conectar minha conta do Canva" }).click();
@@ -107,7 +115,9 @@ test("Nova campanha: cria campanha, conjunto e anúncio PAUSADOS, com público e
   await page.goto("/admin/trafego/campanhas");
   await page.getByRole("link", { name: "Nova campanha" }).first().click();
   await expect(page).toHaveURL(/\/admin\/trafego\/campanhas\/nova$/);
-  await expect(page.getByTestId("primeiros-passos")).toContainText("Página do Facebook ligada à conta");
+  await expect(page.getByTestId("primeiros-passos-aviso")).toContainText(
+    "Primeiros passos na Meta conferidos",
+  );
 
   const form = await fillCampaign(page, "DEMO Exames Goiânia");
   await form.getByRole("button", { name: "Calcular tamanho do público" }).click();

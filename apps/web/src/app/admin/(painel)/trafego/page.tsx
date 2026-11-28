@@ -9,8 +9,10 @@ import {
   metaAccountUsable,
 } from "@tmp/core";
 import { Card, cn } from "@tmp/ui";
+import { MetaSetupGuide } from "@/components/admin/meta-setup-guide";
 import { AdminPageTitle } from "@/components/admin/page-title";
 import { requireCompanyStaff } from "@/server/auth";
+import { metaReadiness } from "@/server/traffic/campaign-builder";
 import { trafficOverview } from "@/server/traffic/connection";
 import { ConnectMetaButton, DisconnectMetaForm, RefreshAccountsButton, SelectAccountButton } from "./forms";
 
@@ -53,7 +55,11 @@ export default async function TrafficPage({
   const canManage = can(roles, "traffic:manage");
   const q = await searchParams;
   const result = q.resultado ? RESULTS[q.resultado] : undefined;
-  const o = await trafficOverview();
+  const [o, ready] = await Promise.all([trafficOverview(), metaReadiness()]);
+  const appUrl = (process.env.APP_URL ?? "https://traffic-manager-pro-julio-prog.vercel.app").replace(
+    /\/$/,
+    "",
+  );
   const c = o.connection;
   const selected = c?.accounts.find((a) => a.selected);
 
@@ -237,6 +243,12 @@ export default async function TrafficPage({
           )}
         </Card>
       </div>
+
+      {o.provider ? (
+        <div className="mt-6">
+          <MetaSetupGuide s={ready} appUrl={appUrl} />
+        </div>
+      ) : null}
 
       <Card className="mt-6">
         <h2 className="font-display text-base font-semibold text-ink">Próximas etapas do módulo</h2>
