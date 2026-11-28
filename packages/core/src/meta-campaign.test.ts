@@ -5,6 +5,7 @@ import {
   buildCampaignParams,
   buildTargeting,
   campaignMaxSpend,
+  parseCampaignDraft,
   parseCampaignPlan,
   type CampaignPlan,
 } from "./meta-campaign";
@@ -133,5 +134,47 @@ describe("parâmetros enviados à Meta", () => {
 
   it("link do Gerenciador", () => {
     expect(adsManagerUrl("act_123", "999")).toContain("act=123&selected_campaign_ids=999");
+  });
+});
+
+describe("parseCampaignDraft", () => {
+  it("guarda o que está na tela, mesmo incompleto", () => {
+    const d = parseCampaignDraft({
+      name: "  Exames   Goiânia ",
+      objective: "TRAFEGO",
+      dailyBudget: "50,00",
+      startDate: "2026-12-01",
+      locations: JSON.stringify([{ type: "cidade", key: "251126", name: "Goiânia, Goiás" }]),
+      interests: [{ id: "6003107902433", name: "Saúde" }],
+      advantageAudience: true,
+      primaryText: "Agende já",
+    });
+    expect(d).toMatchObject({
+      name: "Exames Goiânia",
+      objective: "TRAFEGO",
+      dailyBudget: "50,00",
+      startDate: "2026-12-01",
+      endDate: "",
+      advantageAudience: true,
+      primaryText: "Agende já",
+      creativeId: "",
+    });
+    expect(d.locations).toEqual([{ type: "cidade", key: "251126", name: "Goiânia, Goiás" }]);
+    expect(d.interests).toEqual([{ id: "6003107902433", name: "Saúde" }]);
+  });
+
+  it("descarta valores fora do formato", () => {
+    const d = parseCampaignDraft({
+      objective: "constructor",
+      gender: "toString",
+      startDate: "amanhã",
+      ageMin: "abc",
+      creativeId: "../x",
+      locations: "não é json",
+      advantageAudience: "on",
+    });
+    expect(d).toMatchObject({ objective: "", gender: "", startDate: "", ageMin: "", creativeId: "" });
+    expect(d.locations).toEqual([]);
+    expect(d.advantageAudience).toBe(false);
   });
 });

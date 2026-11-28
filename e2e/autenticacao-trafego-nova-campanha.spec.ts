@@ -21,6 +21,7 @@ let creativeId = "";
 
 async function cleanup() {
   const where = { companyId: DEMO_COMPANY_A, origin: "CANVA" as const };
+  await prisma.metaCampaignDraft.deleteMany({ where: { companyId: DEMO_COMPANY_A } });
   await prisma.metaCampaignBuild.deleteMany({ where: { companyId: DEMO_COMPANY_A } });
   await prisma.metaAdSubmission.deleteMany({ where: { creative: where } });
   await prisma.creative.deleteMany({ where });
@@ -185,6 +186,61 @@ test("Nova campanha: se o anúncio falha, a campanha criada pela metade é apaga
   const del = (await created()).find((i) => i.tipo === "situacao" && i.id === b.metaCampaignId);
   expect(del).toMatchObject({ status: "DELETED" });
   await prisma.setting.deleteMany({ where: { key: FAIL_KEY } });
+});
+
+test("Nova campanha: salvar rascunho, continuar depois e criar a partir dele", async ({ page }) => {
+  test.setTimeout(120_000);
+  await prisma.creative.update({ where: { id: creativeId }, data: { status: "APROVADO" } });
+  await resetRateLimits();
+  await staffLogin(page, "gestor@trafficmanager.test");
+  await page.goto("/admin/trafego/campanhas/nova");
+  const builds = await prisma.metaCampaignBuild.count({ where: { companyId: DEMO_COMPANY_A } });
+  const form = await fillCampaign(page, "DEMO Rascunho Goiânia");
+
+  // Salvar rascunho não pede confirmação e não envia nada à Meta.
+  await form.getByRole("button", { name: "Salvar rascunho" }).click();
+  await expect(page.getByTestId("rascunho-salvo")).toBeVisible({ timeout: 30_000 });
+  const d = await prisma.metaCampaignDraft.findFirstOrThrow({ where: { companyId: DEMO_COMPANY_A } });
+  expect(d.name).toBe("DEMO Rascunho Goiânia");
+  expect(await prisma.metaCampaignBuild.count({ where: { companyId: DEMO_COMPANY_A } })).toBe(builds);
+
+  // Volta outro dia: abre o rascunho pela lista e os campos já vêm preenchidos.
+  await page.goto("/admin/trafego/campanhas/nova");
+  await expect(form.getByLabel("Nome da campanha")).toHaveValue("");
+  await page.getByTestId("rascunhos").getByRole("link", { name: "Continuar DEMO Rascunho Goiânia" }).click();
+  await expect(page).toHaveURL(new RegExp(`rascunho=${d.id}`));
+  await expect(form.getByLabel("Nome da campanha")).toHaveValue("DEMO Rascunho Goiânia");
+  await expect(form.getByRole("button", { name: "Remover Goiânia, Goiás" })).toBeVisible();
+  await expect(form.getByRole("button", { name: "Remover Saúde" })).toBeVisible();
+  await expect(form.getByLabel("Idade mínima")).toHaveValue("25");
+  await expect(form.getByLabel("Orçamento diário (R$)")).toHaveValue("50,00");
+  await expect(form.getByLabel("Criativo aprovado da biblioteca")).toHaveValue(creativeId);
+  await expect(form.getByLabel("Texto principal")).toHaveValue(/Exames admissionais/);
+  await expect(form.getByLabel("Link de destino")).toHaveValue("https://exemplo.com.br/demo");
+
+  // Salvar de novo atualiza o mesmo rascunho (não cria outro).
+  await form.getByLabel("Título", { exact: true }).fill("Atendimento no mesmo dia");
+  await form.getByRole("button", { name: "Salvar rascunho" }).click();
+  await expect(page.getByTestId("rascunho-salvo")).toBeVisible({ timeout: 30_000 });
+  expect(await prisma.metaCampaignDraft.count({ where: { companyId: DEMO_COMPANY_A } })).toBe(1);
+  await expect(form.getByLabel("Título", { exact: true })).toHaveValue("Atendimento no mesmo dia");
+
+  // Criar a partir do rascunho: campanha pausada e o rascunho sai da lista.
+  await form.getByLabel(/Revisei público, orçamento/).check();
+  await form.getByRole("button", { name: "Criar campanha pausada (DEMO)" }).click();
+  await expect(page.getByTestId("campanha-criada")).toContainText("PAUSADA", { timeout: 60_000 });
+  expect(await prisma.metaCampaignDraft.count({ where: { companyId: DEMO_COMPANY_A } })).toBe(0);
+  await expect(page.getByTestId("rascunhos")).toHaveCount(0);
+
+  // Apagar um rascunho pela lista.
+  await prisma.creative.update({ where: { id: creativeId }, data: { status: "APROVADO" } });
+  await page.goto("/admin/trafego/campanhas/nova");
+  await form.getByLabel("Nome da campanha").fill("DEMO Para apagar");
+  await form.getByRole("button", { name: "Salvar rascunho" }).click();
+  await expect(page.getByTestId("rascunho-salvo")).toBeVisible({ timeout: 30_000 });
+  await page.getByRole("button", { name: "Apagar rascunho DEMO Para apagar" }).click();
+  await expect(page.getByTestId("rascunhos")).toHaveCount(0);
+  expect(await prisma.metaCampaignDraft.count({ where: { companyId: DEMO_COMPANY_A } })).toBe(0);
 });
 
 test("Nova campanha: perfil Marketing não acessa", async ({ page }) => {
