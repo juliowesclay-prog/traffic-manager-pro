@@ -22,6 +22,7 @@
     "./marketing-ai": "./src/marketing-ai.ts",
     "./video": "./src/video.ts",
     "./meta-publish": "./src/meta-publish.ts",
+    "./meta-campaign": "./src/meta-campaign.ts",
     "./ai-credentials": "./src/ai-credentials.ts"
   }
 }

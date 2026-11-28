@@ -746,6 +746,7 @@ model Creative {
   versions        CreativeVersion[]
   videoJobs       VideoJob[]
   submissions     MetaAdSubmission[]
+  campaignBuilds  MetaCampaignBuild[]
 
   @@index([companyId, createdAt])
   @@index([companyId, status])
@@ -953,6 +954,44 @@ model MetaAdSubmission {
 
   @@index([companyId, creativeId])
   @@map("meta_ad_submissions")
+}
+
+enum MetaCampaignBuildStatus {
+  CRIANDO
+  CRIADA
+  FALHOU
+}
+
+/// Campanha completa criada pelo sistema (campanha + conjunto + anúncio), SEMPRE pausada.
+/// Guarda o que foi pedido e os códigos que a Meta devolveu. Publicar é outra etapa, com aprovação.
+model MetaCampaignBuild {
+  id               String                  @id @default(uuid()) @db.Uuid
+  companyId        String                  @default(dbgenerated("(current_setting('app.company_id'))::uuid")) @db.Uuid
+  accountId        String
+  name             String
+  /// Chave de CAMPAIGN_OBJECTIVES (TRAFEGO, CADASTROS, VENDAS, RECONHECIMENTO).
+  objective        String
+  dailyBudgetCents Int
+  startDate        String
+  endDate          String?
+  /// Plano do público como foi enviado (locais, idade, gênero, interesses, Advantage+).
+  audience         Json
+  audienceSummary  String
+  creativeId       String                  @db.Uuid
+  creative         Creative                @relation(fields: [creativeId], references: [id], onDelete: Restrict)
+  submissionId     String?                 @db.Uuid
+  metaCampaignId   String?
+  metaAdSetId      String?
+  metaAdId         String?
+  status           MetaCampaignBuildStatus @default(CRIANDO)
+  error            String?
+  isDemo           Boolean                 @default(false)
+  createdById      String                  @db.Uuid
+  createdAt        DateTime                @default(now())
+  finishedAt       DateTime?
+
+  @@index([companyId, createdAt])
+  @@map("meta_campaign_builds")
 }
 
 /// Chave de API de IA da PRÓPRIA empresa (Claude ou ChatGPT). Sem ela, usa a IA da plataforma.

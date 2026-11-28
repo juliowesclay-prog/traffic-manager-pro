@@ -22,5 +22,6 @@ export * from "./marketing-ai";
 export * from "./zip";
 export * from "./video";
 export * from "./meta-publish";
+export * from "./meta-campaign";
 export * from "./creative-performance";
 export * from "./ai-credentials";

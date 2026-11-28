@@ -11,6 +11,12 @@ export const ADMIN_NAV_GROUPS = [
       { href: "/admin/trafego/painel", label: "Painel", icon: "LayoutDashboard", permission: "traffic:read" },
       { href: "/admin/trafego/campanhas", label: "Campanhas", icon: "Megaphone", permission: "traffic:read" },
       {
+        href: "/admin/trafego/campanhas/nova",
+        label: "Nova campanha",
+        icon: "CirclePlus",
+        permission: "traffic:approve",
+      },
+      {
         href: "/admin/trafego/vendas",
         label: "Vendas por anúncio",
         icon: "ShoppingCart",

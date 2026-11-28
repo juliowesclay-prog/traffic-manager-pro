@@ -77,13 +77,18 @@ async function readAll(key: string): Promise<Uint8Array> {
   return Buffer.concat(chunks);
 }
 
+/**
+ * `newAdSet`: conjunto que a Nova campanha acabou de criar (ainda não sincronizado). Nesse caso a
+ * conferência do conjunto e o limite por hora ficam com quem chamou (server/traffic/campaign-builder.ts).
+ */
 export async function sendToMeta(
   userId: string,
   creativeId: string,
   raw: Record<string, unknown>,
   confirmedPolicy: boolean,
+  opts: { newAdSet?: { adSetId: string; campaignId: string } } = {},
 ): Promise<SendResult> {
-  const parsed = parseMetaSubmission(raw);
+  const parsed = parseMetaSubmission(opts.newAdSet ? { ...raw, adSetId: opts.newAdSet.adSetId } : raw);
   if (!parsed.ok) return parsed;
   const s = parsed.value;
   const policy = checkAdPolicy(s.primaryText, s.headline, s.description);
@@ -94,7 +99,7 @@ export async function sendToMeta(
     };
   if (!confirmedPolicy)
     return { ok: false, message: "Confirme que revisou o texto e as políticas de anúncios da Meta." };
-  if (!(await rateLimit(`mkt-meta:${userId}`, 20, 60 * 60)))
+  if (!opts.newAdSet && !(await rateLimit(`mkt-meta:${userId}`, 20, 60 * 60)))
     return { ok: false, message: "Muitos envios na última hora. Aguarde." };
 
   const c = await prisma.creative.findFirst({
@@ -121,9 +126,11 @@ export async function sendToMeta(
       ok: false,
       message: "A conexão com a Meta não tem a permissão de gerenciar anúncios. Conecte de novo.",
     };
-  const adSet = await prisma.metaAdSet.findFirst({
-    where: { accountId: account.accountId, externalId: s.adSetId, missingSince: null },
-  });
+  const adSet = opts.newAdSet
+    ? { campaignExternalId: opts.newAdSet.campaignId }
+    : await prisma.metaAdSet.findFirst({
+        where: { accountId: account.accountId, externalId: s.adSetId, missingSince: null },
+      });
   if (!adSet)
     return {
       ok: false,

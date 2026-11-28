@@ -36,3 +36,16 @@ Cópia do módulo Gestor de Tráfego do Prosed+ Saúde, sem alterar o original.
   na tela, teste antes de salvar, chave cifrada, só os 4 últimos caracteres visíveis, auditoria). Tem prioridade sobre a
   IA da plataforma; removendo, volta para a da plataforma. Só Gestor e Superadmin alteram. Usada na IA analista.
 - Login e senha do ChatGPT/Claude não são usados: os serviços não permitem e a assinatura comum não dá acesso por API.
+
+## Criar campanhas na Meta pelo sistema (plano aprovado em 28/11/2026)
+Plano: campanha, público, orçamento e anúncios feitos no Traffic Manager Pro, sem abrir a Meta. Ficam na Meta
+só tarefas de uma vez por empresa (pagamento, verificação da empresa, ligar página/Instagram, domínio).
+- **Etapa 1 — Nova campanha, sempre pausada (28/11/2026, aguardando aprovação)**: tela Resultados › Nova campanha
+  (só Gestor e Superadmin) com objetivo (tráfego, cadastros e vendas no site com pixel, reconhecimento), público
+  (estados e cidades pela busca da Meta, idade, gênero, interesses, Advantage+), estimativa do tamanho do público,
+  orçamento diário (R$ 6 a R$ 10 mil) com gasto máximo calculado, início e término, e anúncio com criativo aprovado da
+  biblioteca. Cria campanha + conjunto + anúncio PAUSADOS; se algo falhar no meio, apaga a campanha pausada criada
+  pela metade. Checklist "Primeiros passos na Meta". Histórico por empresa (meta_campaign_builds) e auditoria.
+- Etapa 2 — publicar com aprovação (gasto máximo na tela, teto mensal por empresa e teto na conta da Meta).
+- Etapa 3 — públicos personalizados (clientes com hash, visitantes do site, semelhantes).
+- Etapa 4 — formulário de cadastro (anúncio de leads) com os cadastros entrando no sistema.

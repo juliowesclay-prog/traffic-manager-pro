@@ -15,6 +15,7 @@ import {
 import { Card, cn } from "@tmp/ui";
 import { KpiCard } from "@/components/admin/kpi-card";
 import { AdminPageTitle } from "@/components/admin/page-title";
+import { LinkButton } from "@/components/link-button";
 import { requireCompanyStaff } from "@/server/auth";
 import { campaignsReport, type Metrics } from "@/server/traffic/report";
 import { Eye, MousePointerClick, ShoppingCart, Users, Wallet } from "lucide-react";
@@ -89,7 +90,15 @@ export default async function CampaignsPage({
 
   return (
     <>
-      <AdminPageTitle title="Campanhas" subtitle="Facebook e Instagram Ads da conta escolhida" />
+      <AdminPageTitle
+        title="Campanhas"
+        subtitle="Facebook e Instagram Ads da conta escolhida"
+        actions={
+          can(roles, "traffic:approve") ? (
+            <LinkButton href="/admin/trafego/campanhas/nova">Nova campanha</LinkButton>
+          ) : null
+        }
+      />
 
       {!r.account ? (
         <Card>
