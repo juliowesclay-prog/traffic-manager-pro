@@ -309,3 +309,59 @@ export function adsManagerUrl(accountId: string, campaignId: string): string {
 
 /** Orçamento digitado (ex.: "50,00") em centavos, para a tela mostrar o gasto máximo. */
 export const budgetInputCents = (input: string): Cents | null => parseBRL(input);
+
+/** Rascunho da Nova campanha: o que está na tela, guardado sem conferir regras (nada vai à Meta). */
+export interface CampaignDraftData {
+  name: string;
+  objective: string;
+  dailyBudget: string;
+  startDate: string;
+  endDate: string;
+  locations: CampaignLocation[];
+  ageMin: string;
+  ageMax: string;
+  gender: string;
+  interests: CampaignInterest[];
+  advantageAudience: boolean;
+  creativeId: string;
+  pageId: string;
+  instagramId: string;
+  adName: string;
+  primaryText: string;
+  headline: string;
+  description: string;
+  link: string;
+  callToAction: string;
+}
+
+/** Limpa o rascunho vindo da tela: só texto com tamanho limitado, listas no formato certo. */
+export function parseCampaignDraft(input: Record<string, unknown>): CampaignDraftData {
+  const s = (k: string, max: number) =>
+    String(input[k] ?? "")
+      .trim()
+      .slice(0, max);
+  const date = (k: string) => (/^\d{4}-\d{2}-\d{2}$/.test(s(k, 10)) ? s(k, 10) : "");
+  const id = (k: string) => (/^[0-9A-Za-z_-]{1,64}$/.test(s(k, 64)) ? s(k, 64) : "");
+  return {
+    name: s("name", CAMPAIGN_LIMITS.name).replace(/\s+/g, " "),
+    objective: Object.hasOwn(CAMPAIGN_OBJECTIVES, s("objective", 30)) ? s("objective", 30) : "",
+    dailyBudget: s("dailyBudget", 20),
+    startDate: date("startDate"),
+    endDate: date("endDate"),
+    locations: locations(input.locations).slice(0, CAMPAIGN_LIMITS.maxLocations),
+    ageMin: /^\d{2}$/.test(s("ageMin", 2)) ? s("ageMin", 2) : "",
+    ageMax: /^\d{2}$/.test(s("ageMax", 2)) ? s("ageMax", 2) : "",
+    gender: Object.hasOwn(CAMPAIGN_GENDERS, s("gender", 20)) ? s("gender", 20) : "",
+    interests: interests(input.interests).slice(0, CAMPAIGN_LIMITS.maxInterests),
+    advantageAudience: input.advantageAudience === true,
+    creativeId: id("creativeId"),
+    pageId: id("pageId"),
+    instagramId: id("instagramId"),
+    adName: s("adName", 120),
+    primaryText: s("primaryText", 2000),
+    headline: s("headline", 255),
+    description: s("description", 255),
+    link: s("link", 1000),
+    callToAction: id("callToAction"),
+  };
+}

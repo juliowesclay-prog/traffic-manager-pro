@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { CircleCheck, CircleHelp, CircleX } from "lucide-react";
+import { CircleCheck, CircleHelp, CircleX, Trash2 } from "lucide-react";
 import {
   adsManagerUrl,
   CAMPAIGN_OBJECTIVES,
@@ -8,12 +8,14 @@ import {
   formatBRL,
   type CampaignObjective,
 } from "@tmp/core";
-import { Card } from "@tmp/ui";
+import { Button, Card } from "@tmp/ui";
 import { AdminPageTitle } from "@/components/admin/page-title";
 import { requireCompanyStaff } from "@/server/auth";
 import { approvedCreatives } from "@/server/marketing/creatives";
 import { sendContext } from "@/server/marketing/meta-send";
 import { campaignBuilds, metaReadiness, todaySaoPaulo } from "@/server/traffic/campaign-builder";
+import { campaignDraft, campaignDrafts } from "@/server/traffic/campaign-drafts";
+import { deleteDraftAction } from "./actions";
 import { NewCampaignForm } from "./forms";
 
 export const metadata: Metadata = { title: "Nova campanha" };
@@ -43,14 +45,16 @@ function Check({ ok, label, help }: { ok: boolean | null; label: string; help: s
 export default async function NewCampaignPage({
   searchParams,
 }: {
-  searchParams: Promise<{ criada?: string }>;
+  searchParams: Promise<{ criada?: string; rascunho?: string; salvo?: string }>;
 }) {
   await requireCompanyStaff("traffic:approve");
   const sp = await searchParams;
-  const [ready, builds, creatives] = await Promise.all([
+  const [ready, builds, creatives, drafts, draft] = await Promise.all([
     metaReadiness(),
     campaignBuilds(),
     approvedCreatives(),
+    campaignDrafts(),
+    sp.rascunho ? campaignDraft(sp.rascunho) : Promise.resolve(null),
   ]);
   const created = sp.criada && UUID.test(sp.criada) ? builds.find((b) => b.id === sp.criada) : undefined;
   const canCreate = ready.connected && ready.manage && !!ready.account;
@@ -87,6 +91,16 @@ export default async function NewCampaignPage({
               </a>
             ) : null}
           </div>
+        ) : null}
+
+        {draft && sp.salvo ? (
+          <p
+            role="status"
+            className="rounded-2xl bg-saving-50 p-4 font-semibold text-saving-dark"
+            data-testid="rascunho-salvo"
+          >
+            Rascunho salvo. Nada foi enviado à Meta. Continue quando quiser em “Rascunhos salvos”.
+          </p>
         ) : null}
 
         <Card data-testid="primeiros-passos">
@@ -131,6 +145,49 @@ export default async function NewCampaignPage({
           </ul>
         </Card>
 
+        {drafts.length ? (
+          <Card data-testid="rascunhos">
+            <h2 className="font-display text-base font-semibold text-ink">Rascunhos salvos</h2>
+            <p className="mt-1 text-sm text-ink-soft">
+              Campanhas guardadas sem enviar à Meta. Abra para continuar de onde parou.
+            </p>
+            <ul className="mt-3 grid gap-2">
+              {drafts.map((d) => (
+                <li
+                  key={d.id}
+                  className={`flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 ${
+                    draft?.id === d.id ? "border-accent bg-navy-50" : "border-line"
+                  }`}
+                >
+                  <span>
+                    <strong>{d.name}</strong>
+                    <span className="block text-sm text-ink-soft">
+                      Salvo em {when(d.updatedAt)}
+                      {draft?.id === d.id ? " · aberto abaixo" : ""}
+                    </span>
+                  </span>
+                  <span className="flex items-center gap-2">
+                    <Link
+                      href={`/admin/trafego/campanhas/nova?rascunho=${d.id}`}
+                      className="font-semibold underline"
+                      aria-label={`Continuar ${d.name}`}
+                    >
+                      Continuar
+                    </Link>
+                    <form action={deleteDraftAction}>
+                      <input type="hidden" name="rascunho" value={d.id} />
+                      <Button type="submit" variant="ghost" aria-label={`Apagar rascunho ${d.name}`}>
+                        <Trash2 aria-hidden="true" className="size-4" />
+                        Apagar
+                      </Button>
+                    </form>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </Card>
+        ) : null}
+
         <Card data-testid="nova-campanha">
           {!canCreate || !ctx?.ready ? (
             <p className="rounded-lg bg-amber-50 p-3 text-sm font-semibold text-amber-900">
@@ -156,6 +213,8 @@ export default async function NewCampaignPage({
                 {ctx.demo ? " (Meta simulada — DEMO, nada sai daqui)" : ""}
               </p>
               <NewCampaignForm
+                key={draft?.id ?? "nova"}
+                draft={draft}
                 today={todaySaoPaulo()}
                 creatives={creatives.map((c) => ({
                   id: c.id,

@@ -1,6 +1,6 @@
 "use client";
 
-import { Plus, Rocket, Search, Users, X } from "lucide-react";
+import { Plus, Rocket, Save, Search, Users, X } from "lucide-react";
 import { useState, useTransition, type ReactNode } from "react";
 import {
   CAMPAIGN_GENDERS,
@@ -8,6 +8,7 @@ import {
   CAMPAIGN_OBJECTIVES,
   budgetInputCents,
   campaignMaxSpend,
+  type CampaignDraftData,
   type CampaignInterest,
   type CampaignLocation,
 } from "@tmp/core/meta-campaign";
@@ -152,6 +153,7 @@ export function NewCampaignForm({
   pagesError,
   hasPixel,
   demo,
+  draft,
 }: {
   today: string;
   creatives: Creative[];
@@ -159,18 +161,29 @@ export function NewCampaignForm({
   pagesError: string | null;
   hasPixel: boolean;
   demo: boolean;
+  /** Rascunho aberto para continuar (campos já preenchidos). */
+  draft?: { id: string; data: CampaignDraftData } | null;
 }) {
+  const d = draft?.data;
   const [result, onSubmit, pending] = useServerForm(createCampaignAction);
-  const [objective, setObjective] = useState<keyof typeof CAMPAIGN_OBJECTIVES>("TRAFEGO");
-  const [locations, setLocations] = useState<CampaignLocation[]>([]);
-  const [interests, setInterests] = useState<CampaignInterest[]>([]);
-  const [budget, setBudget] = useState("");
-  const [start, setStart] = useState(today);
-  const [end, setEnd] = useState("");
-  const [pageId, setPageId] = useState(pages[0]?.id ?? "");
-  const [text, setText] = useState("");
-  const [headline, setHeadline] = useState("");
-  const [description, setDescription] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [objective, setObjective] = useState<keyof typeof CAMPAIGN_OBJECTIVES>(
+    d?.objective && Object.hasOwn(CAMPAIGN_OBJECTIVES, d.objective)
+      ? (d.objective as keyof typeof CAMPAIGN_OBJECTIVES)
+      : "TRAFEGO",
+  );
+  const [locations, setLocations] = useState<CampaignLocation[]>(d?.locations ?? []);
+  const [interests, setInterests] = useState<CampaignInterest[]>(d?.interests ?? []);
+  const [budget, setBudget] = useState(d?.dailyBudget ?? "");
+  // Rascunho antigo: data de início que já passou volta para hoje.
+  const [start, setStart] = useState(d?.startDate && d.startDate >= today ? d.startDate : today);
+  const [end, setEnd] = useState(d?.endDate ?? "");
+  const [pageId, setPageId] = useState(
+    d?.pageId && pages.some((p) => p.id === d.pageId) ? d.pageId : (pages[0]?.id ?? ""),
+  );
+  const [text, setText] = useState(d?.primaryText ?? "");
+  const [headline, setHeadline] = useState(d?.headline ?? "");
+  const [description, setDescription] = useState(d?.description ?? "");
   const [estimate, setEstimate] = useState<string | null>(null);
   const [estimating, startEstimate] = useTransition();
   const page = pages.find((p) => p.id === pageId);
@@ -205,8 +218,18 @@ export function NewCampaignForm({
   };
 
   return (
-    <form onSubmit={onSubmit} noValidate className="grid gap-6" data-testid="form-nova-campanha">
+    <form
+      onSubmit={(e) => {
+        const submitter = (e.nativeEvent as SubmitEvent).submitter;
+        setSaving(submitter?.getAttribute("value") === "rascunho");
+        onSubmit(e);
+      }}
+      noValidate
+      className="grid gap-6"
+      data-testid="form-nova-campanha"
+    >
       <ResultMessage result={result} />
+      {draft ? <input type="hidden" name="rascunho" value={draft.id} /> : null}
       <input type="hidden" name="locais" value={JSON.stringify(locations)} />
       <input type="hidden" name="interesses" value={JSON.stringify(interests)} />
 
@@ -215,6 +238,7 @@ export function NewCampaignForm({
           label="Nome da campanha"
           name="nome_campanha"
           required
+          defaultValue={d?.name ?? ""}
           maxLength={CAMPAIGN_LIMITS.name}
           placeholder="Ex.: Exames admissionais — Goiânia — dezembro"
         />
@@ -272,21 +296,21 @@ export function NewCampaignForm({
           {!locations.length ? <p className="text-sm text-ink-soft">Nenhum local escolhido ainda.</p> : null}
         </div>
         <div className="grid gap-4 sm:grid-cols-3">
-          <SelectField label="Idade mínima" name="idade_min" defaultValue="18">
+          <SelectField label="Idade mínima" name="idade_min" defaultValue={d?.ageMin || "18"}>
             {AGES.map((a) => (
               <option key={a} value={a}>
                 {a}
               </option>
             ))}
           </SelectField>
-          <SelectField label="Idade máxima" name="idade_max" defaultValue="65">
+          <SelectField label="Idade máxima" name="idade_max" defaultValue={d?.ageMax || "65"}>
             {AGES.map((a) => (
               <option key={a} value={a}>
                 {a === 65 ? "65 ou mais" : a}
               </option>
             ))}
           </SelectField>
-          <SelectField label="Gênero" name="genero" defaultValue="TODOS">
+          <SelectField label="Gênero" name="genero" defaultValue={d?.gender || "TODOS"}>
             {Object.entries(CAMPAIGN_GENDERS).map(([k, v]) => (
               <option key={k} value={k}>
                 {v}
@@ -315,6 +339,7 @@ export function NewCampaignForm({
         </div>
         <Checkbox
           name="advantage"
+          defaultChecked={d?.advantageAudience ?? false}
           label="Público Advantage+: deixar a Meta ampliar o público quando achar pessoas com mais chance de resultado (idade e interesses viram sugestões)."
         />
         <div className="flex flex-wrap items-center gap-3">
@@ -377,7 +402,12 @@ export function NewCampaignForm({
       </Step>
 
       <Step n={4} title="Anúncio">
-        <SelectField label="Criativo aprovado da biblioteca" name="criativo" required defaultValue="">
+        <SelectField
+          label="Criativo aprovado da biblioteca"
+          name="criativo"
+          required
+          defaultValue={d?.creativeId && creatives.some((c) => c.id === d.creativeId) ? d.creativeId : ""}
+        >
           <option value="" disabled>
             Escolha…
           </option>
@@ -405,7 +435,11 @@ export function NewCampaignForm({
               label="Instagram"
               name="instagram"
               key={pageId}
-              defaultValue={page?.instagramId ?? ""}
+              defaultValue={
+                d?.instagramId && d.instagramId === page?.instagramId
+                  ? d.instagramId
+                  : (page?.instagramId ?? "")
+              }
             >
               <option value="">Usar a página do Facebook</option>
               {page?.instagramId ? <option value={page.instagramId}>{page.instagramId}</option> : null}
@@ -418,12 +452,24 @@ export function NewCampaignForm({
               name="pagina"
               required
               inputMode="numeric"
+              defaultValue={d?.pageId ?? ""}
               hint={pagesError ?? "A Meta não listou páginas para esta conta."}
             />
-            <Field label="ID da conta do Instagram" name="instagram" inputMode="numeric" />
+            <Field
+              label="ID da conta do Instagram"
+              name="instagram"
+              inputMode="numeric"
+              defaultValue={d?.instagramId ?? ""}
+            />
           </div>
         )}
-        <Field label="Nome do anúncio" name="nome_anuncio" required maxLength={META_AD_LIMITS.name} />
+        <Field
+          label="Nome do anúncio"
+          name="nome_anuncio"
+          required
+          maxLength={META_AD_LIMITS.name}
+          defaultValue={d?.adName ?? ""}
+        />
         <TextAreaField
           label="Texto principal"
           name="texto"
@@ -451,8 +497,21 @@ export function NewCampaignForm({
           />
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Link de destino" name="link" required type="url" placeholder="https://" />
-          <SelectField label="Chamada para ação (botão)" name="cta" defaultValue="LEARN_MORE">
+          <Field
+            label="Link de destino"
+            name="link"
+            required
+            type="url"
+            placeholder="https://"
+            defaultValue={d?.link ?? ""}
+          />
+          <SelectField
+            label="Chamada para ação (botão)"
+            name="cta"
+            defaultValue={
+              d?.callToAction && Object.hasOwn(META_CTAS, d.callToAction) ? d.callToAction : "LEARN_MORE"
+            }
+          >
             {Object.entries(META_CTAS).map(([k, v]) => (
               <option key={k} value={k}>
                 {v}
@@ -476,14 +535,23 @@ export function NewCampaignForm({
         name="confirmo"
         label="Revisei público, orçamento, texto e imagem, e as políticas de anúncios da Meta. Entendo que campanha, conjunto e anúncio serão criados PAUSADOS."
       />
-      <Button type="submit" disabled={pending} className="w-fit">
-        <Rocket aria-hidden="true" className="size-4" />
-        {pending
-          ? "Criando na Meta…"
-          : demo
-            ? "Criar campanha pausada (DEMO)"
-            : "Criar campanha pausada na Meta"}
-      </Button>
+      <div className="flex flex-wrap items-center gap-3">
+        <Button type="submit" name="acao" value="criar" disabled={pending}>
+          <Rocket aria-hidden="true" className="size-4" />
+          {pending && !saving
+            ? "Criando na Meta…"
+            : demo
+              ? "Criar campanha pausada (DEMO)"
+              : "Criar campanha pausada na Meta"}
+        </Button>
+        <Button type="submit" name="acao" value="rascunho" variant="secondary" disabled={pending}>
+          <Save aria-hidden="true" className="size-4" />
+          {pending && saving ? "Salvando…" : "Salvar rascunho"}
+        </Button>
+        <p className="text-sm text-ink-soft">
+          O rascunho fica guardado aqui no sistema. Nada vai para a Meta.
+        </p>
+      </div>
     </form>
   );
 }

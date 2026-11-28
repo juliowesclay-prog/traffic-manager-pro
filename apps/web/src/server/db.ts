@@ -39,6 +39,7 @@ export const COMPANY_MODELS = new Set([
   "AiCredential",
   "MetaAdSubmission",
   "MetaCampaignBuild",
+  "MetaCampaignDraft",
 ]);
 
 const COMPANY_SETTING = /^traffic\./;

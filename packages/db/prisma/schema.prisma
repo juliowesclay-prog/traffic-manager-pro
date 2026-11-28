@@ -994,6 +994,22 @@ model MetaCampaignBuild {
   @@map("meta_campaign_builds")
 }
 
+/// Rascunho da Nova campanha: os campos da tela guardados no sistema, sem enviar nada à Meta.
+model MetaCampaignDraft {
+  id          String   @id @default(uuid()) @db.Uuid
+  companyId   String   @default(dbgenerated("(current_setting('app.company_id'))::uuid")) @db.Uuid
+  name        String
+  /// Campos da tela (objetivo, público, orçamento, datas, anúncio). Nunca segredos.
+  data        Json
+  createdById String   @db.Uuid
+  updatedById String   @db.Uuid
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([companyId, updatedAt])
+  @@map("meta_campaign_drafts")
+}
+
 /// Chave de API de IA da PRÓPRIA empresa (Claude ou ChatGPT). Sem ela, usa a IA da plataforma.
 /// A chave fica cifrada; a tela só mostra os 4 últimos caracteres.
 model AiCredential {
