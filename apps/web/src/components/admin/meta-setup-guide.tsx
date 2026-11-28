@@ -153,6 +153,35 @@ export function MetaSetupGuide({ s, appUrl }: { s: MetaSetupStatus; appUrl: stri
 
         <Step
           n={4}
+          ok={null}
+          title="Autenticação de dois fatores no Facebook"
+          why="Sem ela, a Meta pode travar a criação de anúncios com o aviso “Autentique sua conta”. O sistema não consegue conferir: veja na Meta."
+        >
+          <li>
+            Abra a{" "}
+            <Out href="https://accountscenter.facebook.com/password_and_security/two_factor">
+              Central de Contas › Autenticação de dois fatores
+            </Out>{" "}
+            com o Facebook de quem administra a conta de anúncios.
+          </li>
+          <li>Escolha o perfil, ative por app autenticador ou SMS e confirme o código.</li>
+          <li>
+            Se a Meta pedir para autenticar, abra o{" "}
+            <Out href="https://adsmanager.facebook.com/adsmanager/manage/campaigns">
+              Gerenciador de Anúncios
+            </Out>
+            , clique no aviso do topo e siga os passos.
+          </li>
+          <li>
+            Se o Gerenciador não abrir, use a{" "}
+            <Out href="https://www.facebook.com/accountquality">Qualidade da conta</Out>: ela mostra a trava e
+            o botão para confirmar a identidade.
+          </li>
+          <li>Espere uns 10 minutos antes de tentar criar a campanha de novo.</li>
+        </Step>
+
+        <Step
+          n={5}
           ok={s.connected ? s.pagePermission : false}
           title="Permissão para anunciar pela página"
           why="Sem ela, a Meta recusa o criativo do anúncio."
@@ -173,7 +202,7 @@ export function MetaSetupGuide({ s, appUrl }: { s: MetaSetupStatus; appUrl: stri
         </Step>
 
         <Step
-          n={5}
+          n={6}
           ok={s.page}
           title="Página do Facebook ligada à conta"
           why="A página é quem assina os anúncios."
@@ -196,7 +225,7 @@ export function MetaSetupGuide({ s, appUrl }: { s: MetaSetupStatus; appUrl: stri
         </Step>
 
         <Step
-          n={6}
+          n={7}
           ok={s.instagram === false ? false : s.instagram}
           optional
           title="Instagram ligado à página"
@@ -220,7 +249,7 @@ export function MetaSetupGuide({ s, appUrl }: { s: MetaSetupStatus; appUrl: stri
         </Step>
 
         <Step
-          n={7}
+          n={8}
           ok={null}
           title="App da Meta em modo público (Live)"
           why="Em modo de desenvolvimento, a Meta recusa o anúncio. É feito uma vez, por quem cuida do app."
@@ -240,7 +269,7 @@ export function MetaSetupGuide({ s, appUrl }: { s: MetaSetupStatus; appUrl: stri
         </Step>
 
         <Step
-          n={8}
+          n={9}
           ok={s.pixel}
           optional
           title="Pixel (conjunto de dados) informado"
