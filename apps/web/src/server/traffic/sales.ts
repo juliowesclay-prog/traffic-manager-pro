@@ -21,7 +21,12 @@ const ATTR = {
   adExternalId: true,
   fbclid: true,
 } as const;
-type LeadAttr = { source: string | null; campaignExternalId: string | null; adExternalId: string | null; fbclid: string | null };
+type LeadAttr = {
+  source: string | null;
+  campaignExternalId: string | null;
+  adExternalId: string | null;
+  fbclid: string | null;
+};
 export const attrOf = (l: LeadAttr) => (l.source || l.campaignExternalId || l.fbclid ? l : null);
 const spStart = (iso: string) => new Date(`${iso}T00:00:00-03:00`);
 

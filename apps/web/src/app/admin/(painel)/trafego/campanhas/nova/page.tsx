@@ -5,8 +5,10 @@ import {
   adsManagerUrl,
   CAMPAIGN_OBJECTIVES,
   CREATIVE_KIND_LABELS,
+  describeSchedule,
   formatBRL,
   type CampaignObjective,
+  type CampaignSchedule,
 } from "@tmp/core";
 import { Button, Card } from "@tmp/ui";
 import { AdminPageTitle } from "@/components/admin/page-title";
@@ -260,11 +262,18 @@ export default async function NewCampaignPage({
                       </td>
                       <td className="py-2 pr-3">{b.audienceSummary}</td>
                       <td className="py-2 pr-3 whitespace-nowrap">
-                        {formatBRL(b.dailyBudgetCents)}/dia
+                        {b.lifetimeBudgetCents != null
+                          ? `${formatBRL(b.lifetimeBudgetCents)} no total`
+                          : `${formatBRL(b.dailyBudgetCents ?? 0)}/dia`}
                         <span className="block text-ink-soft">
                           {br(b.startDate)}
                           {b.endDate ? ` a ${br(b.endDate)}` : ", sem término"}
                         </span>
+                        {b.schedule ? (
+                          <span className="block text-ink-soft">
+                            {describeSchedule(b.schedule as unknown as CampaignSchedule)}
+                          </span>
+                        ) : null}
                       </td>
                       <td className="py-2 pr-3">
                         <strong>{STATUS[b.status] ?? b.status}</strong>

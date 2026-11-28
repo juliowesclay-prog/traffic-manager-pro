@@ -243,6 +243,52 @@ test("Nova campanha: salvar rascunho, continuar depois e criar a partir dele", a
   expect(await prisma.metaCampaignDraft.count({ where: { companyId: DEMO_COMPANY_A } })).toBe(0);
 });
 
+test("Nova campanha: orçamento total com dias e horários", async ({ page }) => {
+  test.setTimeout(120_000);
+  await prisma.creative.update({ where: { id: creativeId }, data: { status: "APROVADO" } });
+  await resetRateLimits();
+  await staffLogin(page, "gestor@trafficmanager.test");
+  await page.goto("/admin/trafego/campanhas/nova");
+  const form = await fillCampaign(page, "DEMO Horário comercial");
+
+  // Com orçamento por dia, a tela explica que horários exigem orçamento total.
+  await expect(page.getByTestId("horarios-aviso")).toContainText("orçamento total");
+  await form.getByRole("radio", { name: /Total da campanha/ }).check();
+  await form.getByLabel("Orçamento total (R$)").fill("300,00");
+  const start = new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10);
+  const end = new Date(Date.now() + 11 * 86_400_000).toISOString().slice(0, 10);
+  await form.getByLabel("Início", { exact: true }).fill(start);
+  await form.getByLabel("Término", { exact: true }).fill(end);
+  await expect(page.getByTestId("gasto-maximo")).toContainText("R$ 300,00 no total, em 10 dias");
+
+  const h = page.getByTestId("horarios");
+  await h.getByLabel(/Rodar só nos dias e horários/).check();
+  // Padrão: Seg a Sex. Manhã e tarde.
+  await h.getByLabel("Das (faixa 1)").selectOption("8");
+  await h.getByLabel("Até (faixa 1)").selectOption("12");
+  await h.getByRole("button", { name: /Adicionar faixa/ }).click();
+  await h.getByLabel("Das (faixa 2)").selectOption("14");
+  await h.getByLabel("Até (faixa 2)").selectOption("18");
+
+  await form.getByLabel(/Revisei público, orçamento/).check();
+  await form.getByRole("button", { name: "Criar campanha pausada (DEMO)" }).click();
+  await expect(page.getByTestId("campanha-criada")).toContainText("PAUSADA", { timeout: 60_000 });
+
+  const b = await prisma.metaCampaignBuild.findFirstOrThrow({
+    where: { companyId: DEMO_COMPANY_A, name: "DEMO Horário comercial" },
+  });
+  expect(b).toMatchObject({ status: "CRIADA", dailyBudgetCents: null, lifetimeBudgetCents: 30000 });
+  const set = (await created()).find((i) => i.id === b.metaAdSetId)!;
+  expect(set).toMatchObject({ status: "PAUSED", lifetime_budget: "30000" });
+  expect(set.daily_budget).toBeUndefined();
+  expect(JSON.parse(set.adset_schedule as string)).toEqual([
+    { start_minute: 480, end_minute: 720, days: [1, 2, 3, 4, 5], timezone_type: "USER" },
+    { start_minute: 840, end_minute: 1080, days: [1, 2, 3, 4, 5], timezone_type: "USER" },
+  ]);
+  await expect(page.getByTestId("campanhas-criadas")).toContainText("Seg a Sex, 08h–12h e 14h–18h");
+  await expect(page.getByTestId("campanhas-criadas")).toContainText("R$ 300,00 no total");
+});
+
 test("Nova campanha: perfil Marketing não acessa", async ({ page }) => {
   await staffLogin(page, "marketing@trafficmanager.test");
   await page.goto("/admin/trafego/campanhas");

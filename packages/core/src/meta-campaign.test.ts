@@ -5,6 +5,7 @@ import {
   buildCampaignParams,
   buildTargeting,
   campaignMaxSpend,
+  describeSchedule,
   parseCampaignDraft,
   parseCampaignPlan,
   type CampaignPlan,
@@ -176,5 +177,90 @@ describe("parseCampaignDraft", () => {
     expect(d).toMatchObject({ objective: "", gender: "", startDate: "", ageMin: "", creativeId: "" });
     expect(d.locations).toEqual([]);
     expect(d.advantageAudience).toBe(false);
+  });
+});
+
+describe("orçamento total e horários", () => {
+  const sched = {
+    budgetType: "TOTAL",
+    dailyBudget: "300,00",
+    startDate: "2026-12-01",
+    endDate: "2026-12-10",
+    scheduleOn: "on",
+    scheduleDays: ["1", "2", "3", "4", "5"],
+    scheduleRanges: JSON.stringify([
+      { startHour: 14, endHour: 18 },
+      { startHour: 8, endHour: 12 },
+    ]),
+  };
+
+  it("total com dias e horários vira lifetime_budget + adset_schedule", () => {
+    const p = plan(sched);
+    expect(p).toMatchObject({ budgetType: "TOTAL", dailyBudgetCents: null, lifetimeBudgetCents: 30000 });
+    expect(p.schedule).toEqual({
+      days: [1, 2, 3, 4, 5],
+      ranges: [
+        { startHour: 8, endHour: 12 },
+        { startHour: 14, endHour: 18 },
+      ],
+    });
+    const s = buildAdSetParams(p, "1", null, TODAY);
+    expect(s.daily_budget).toBeUndefined();
+    expect(s.lifetime_budget).toBe("30000");
+    expect(JSON.parse(s.pacing_type!)).toEqual(["day_parting"]);
+    expect(JSON.parse(s.adset_schedule!)).toEqual([
+      { start_minute: 480, end_minute: 720, days: [1, 2, 3, 4, 5], timezone_type: "USER" },
+      { start_minute: 840, end_minute: 1080, days: [1, 2, 3, 4, 5], timezone_type: "USER" },
+    ]);
+    expect(describeSchedule(p.schedule)).toBe("Seg a Sex, 08h–12h e 14h–18h");
+    expect(campaignMaxSpend(p)).toEqual({ dailyCents: 3000, days: 10, totalCents: 30000 });
+  });
+
+  it("total sem horários não manda programação", () => {
+    const p = plan({ ...sched, scheduleOn: "" });
+    expect(p.schedule).toBeNull();
+    const s = buildAdSetParams(p, "1", null, TODAY);
+    expect(s.lifetime_budget).toBe("30000");
+    expect(s.adset_schedule).toBeUndefined();
+  });
+
+  it("recusa horários com orçamento diário e total sem término", () => {
+    const daily = parseCampaignPlan({ ...base, ...sched, budgetType: "DIARIO", dailyBudget: "50,00" }, TODAY);
+    expect(daily).toMatchObject({ ok: false, message: expect.stringMatching(/orçamento total/) });
+    const noEnd = parseCampaignPlan({ ...base, ...sched, endDate: "" }, TODAY);
+    expect(noEnd).toMatchObject({ ok: false, message: expect.stringMatching(/data de término/) });
+  });
+
+  it("confere o mínimo do total, dias e faixas", () => {
+    const low = parseCampaignPlan({ ...base, ...sched, dailyBudget: "50,00" }, TODAY);
+    expect(low).toMatchObject({ ok: false, message: expect.stringMatching(/mínimo R\$ 6,00 por dia/) });
+    const noDays = parseCampaignPlan({ ...base, ...sched, scheduleDays: [] }, TODAY);
+    expect(noDays.ok).toBe(false);
+    const inverted = parseCampaignPlan(
+      { ...base, ...sched, scheduleRanges: [{ startHour: 18, endHour: 8 }] },
+      TODAY,
+    );
+    expect(inverted.ok).toBe(false);
+    const overlap = parseCampaignPlan(
+      {
+        ...base,
+        ...sched,
+        scheduleRanges: [
+          { startHour: 8, endHour: 12 },
+          { startHour: 11, endHour: 14 },
+        ],
+      },
+      TODAY,
+    );
+    expect(overlap).toMatchObject({ ok: false, message: expect.stringMatching(/sobrepor/) });
+  });
+
+  it("todos os dias o dia inteiro equivale a sem programação", () => {
+    const p = plan({
+      ...sched,
+      scheduleDays: [0, 1, 2, 3, 4, 5, 6],
+      scheduleRanges: [{ startHour: 0, endHour: 24 }],
+    });
+    expect(p.schedule).toBeNull();
   });
 });

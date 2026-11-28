@@ -17,9 +17,13 @@ const str = (f: FormData, k: string) => String(f.get(k) ?? "");
 const planFrom = (f: FormData) => ({
   name: str(f, "nome_campanha"),
   objective: str(f, "objetivo"),
+  budgetType: str(f, "tipo_orcamento"),
   dailyBudget: str(f, "orcamento"),
   startDate: str(f, "inicio"),
   endDate: str(f, "fim"),
+  scheduleOn: f.get("programar") === "on",
+  scheduleDays: f.getAll("dias").map(String),
+  scheduleRanges: str(f, "faixas"),
   locations: str(f, "locais"),
   ageMin: str(f, "idade_min"),
   ageMax: str(f, "idade_max"),

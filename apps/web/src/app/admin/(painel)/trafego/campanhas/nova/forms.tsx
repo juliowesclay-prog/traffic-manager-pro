@@ -3,11 +3,15 @@
 import { Plus, Rocket, Save, Search, Users, X } from "lucide-react";
 import { useState, useTransition, type ReactNode } from "react";
 import {
+  CAMPAIGN_BUDGET_TYPES,
   CAMPAIGN_GENDERS,
   CAMPAIGN_LIMITS,
   CAMPAIGN_OBJECTIVES,
   budgetInputCents,
   campaignMaxSpend,
+  MAX_SCHEDULE_RANGES,
+  WEEKDAYS,
+  type CampaignBudgetType,
   type CampaignDraftData,
   type CampaignInterest,
   type CampaignLocation,
@@ -24,6 +28,8 @@ type Page = { id: string; name: string; instagramId: string | null };
 type Option = { type: string; key: string; name: string; detail: string | null };
 
 const brl = (cents: number) => (cents / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+const HOURS = Array.from({ length: 25 }, (_, h) => h);
+const hourLabel = (h: number) => `${String(h).padStart(2, "0")}:00`;
 const AGES = Array.from({ length: CAMPAIGN_LIMITS.ageMax - CAMPAIGN_LIMITS.ageMin + 1 }, (_, i) => i + 18);
 
 function Step({ n, title, children }: { n: number; title: string; children: ReactNode }) {
@@ -178,6 +184,12 @@ export function NewCampaignForm({
   // Rascunho antigo: data de início que já passou volta para hoje.
   const [start, setStart] = useState(d?.startDate && d.startDate >= today ? d.startDate : today);
   const [end, setEnd] = useState(d?.endDate ?? "");
+  const [budgetType, setBudgetType] = useState<CampaignBudgetType>(d?.budgetType ?? "DIARIO");
+  const [scheduleOn, setScheduleOn] = useState(d?.scheduleOn ?? false);
+  const [days, setDays] = useState<number[]>(d?.scheduleDays?.length ? d.scheduleDays : [1, 2, 3, 4, 5]);
+  const [ranges, setRanges] = useState<{ startHour: number; endHour: number }[]>(
+    d?.scheduleRanges?.length ? d.scheduleRanges : [{ startHour: 8, endHour: 18 }],
+  );
   const [pageId, setPageId] = useState(
     d?.pageId && pages.some((p) => p.id === d.pageId) ? d.pageId : (pages[0]?.id ?? ""),
   );
@@ -190,8 +202,17 @@ export function NewCampaignForm({
   const policy = checkAdPolicy(text, headline, description);
   const cents = budgetInputCents(budget);
   const spend = cents
-    ? campaignMaxSpend({ dailyBudgetCents: cents, startDate: start, endDate: end || null })
+    ? budgetType === "TOTAL"
+      ? campaignMaxSpend({
+          dailyBudgetCents: null,
+          lifetimeBudgetCents: cents,
+          startDate: start,
+          endDate: end || null,
+        })
+      : campaignMaxSpend({ dailyBudgetCents: cents, startDate: start, endDate: end || null })
     : null;
+  const setRange = (i: number, k: "startHour" | "endHour", v: number) =>
+    setRanges((cur) => cur.map((r, j) => (j === i ? { ...r, [k]: v } : r)));
   const needsPixel = !!CAMPAIGN_OBJECTIVES[objective].pixelEvent;
 
   const addLocation = (o: Option) => {
@@ -360,17 +381,42 @@ export function NewCampaignForm({
         </div>
       </Step>
 
-      <Step n={3} title="Orçamento e datas">
+      <Step n={3} title="Orçamento, datas e horários">
+        <div className="grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label="Tipo de orçamento">
+          {(Object.keys(CAMPAIGN_BUDGET_TYPES) as CampaignBudgetType[]).map((k) => (
+            <label
+              key={k}
+              className="flex cursor-pointer items-start gap-3 rounded-lg border border-line p-3 has-[:checked]:border-accent has-[:checked]:bg-navy-50"
+            >
+              <input
+                type="radio"
+                name="tipo_orcamento"
+                value={k}
+                checked={budgetType === k}
+                onChange={() => setBudgetType(k)}
+                className="mt-1 size-4 accent-accent"
+              />
+              <span>
+                <span className="block font-semibold">{CAMPAIGN_BUDGET_TYPES[k]}</span>
+                <span className="block text-sm text-ink-soft">
+                  {k === "DIARIO"
+                    ? "Valor fixo por dia. Roda o dia todo, todos os dias."
+                    : "Um valor para a campanha inteira. Exige término e permite escolher dias e horários."}
+                </span>
+              </span>
+            </label>
+          ))}
+        </div>
         <div className="grid gap-4 sm:grid-cols-3">
           <Field
-            label="Orçamento diário (R$)"
+            label={budgetType === "TOTAL" ? "Orçamento total (R$)" : "Orçamento diário (R$)"}
             name="orcamento"
             required
             inputMode="decimal"
-            placeholder="50,00"
+            placeholder={budgetType === "TOTAL" ? "500,00" : "50,00"}
             value={budget}
             onChange={(e) => setBudget(e.target.value)}
-            hint="Mínimo R$ 6,00."
+            hint={budgetType === "TOTAL" ? "Mínimo R$ 6,00 por dia de campanha." : "Mínimo R$ 6,00."}
           />
           <Field
             label="Início"
@@ -386,16 +432,139 @@ export function NewCampaignForm({
             name="fim"
             type="date"
             min={start}
+            required={budgetType === "TOTAL"}
             value={end}
             onChange={(e) => setEnd(e.target.value)}
-            hint="Sem término: roda até alguém pausar."
+            hint={
+              budgetType === "TOTAL"
+                ? "Obrigatório com orçamento total."
+                : "Sem término: roda até alguém pausar."
+            }
           />
         </div>
+
+        <div className="grid gap-3 rounded-lg border border-line p-3" data-testid="horarios">
+          <p className="font-semibold">Dias e horários em que a campanha roda</p>
+          {budgetType === "TOTAL" ? (
+            <>
+              <Checkbox
+                name="programar"
+                label="Rodar só nos dias e horários escolhidos (fora deles, o anúncio não aparece)"
+                checked={scheduleOn}
+                onChange={(e) => setScheduleOn(e.target.checked)}
+              />
+              {scheduleOn ? (
+                <>
+                  <input type="hidden" name="faixas" value={JSON.stringify(ranges)} />
+                  <fieldset className="grid gap-2">
+                    <legend className="text-sm font-semibold">Dias da semana</legend>
+                    <div className="flex flex-wrap gap-2">
+                      {WEEKDAYS.map((w, i) => (
+                        <label
+                          key={w}
+                          className="flex cursor-pointer items-center gap-2 rounded-full border border-line px-3 py-1 text-sm has-[:checked]:border-accent has-[:checked]:bg-navy-50"
+                        >
+                          <input
+                            type="checkbox"
+                            name="dias"
+                            value={i}
+                            checked={days.includes(i)}
+                            onChange={(e) =>
+                              setDays((cur) =>
+                                e.target.checked
+                                  ? [...cur, i].sort((a, b) => a - b)
+                                  : cur.filter((x) => x !== i),
+                              )
+                            }
+                            className="size-4 accent-accent"
+                          />
+                          {w}
+                        </label>
+                      ))}
+                    </div>
+                  </fieldset>
+                  <div className="grid gap-2">
+                    <p className="text-sm font-semibold">Faixas de horário (horário de quem vê o anúncio)</p>
+                    {ranges.map((r, i) => (
+                      <div key={i} className="flex flex-wrap items-end gap-2">
+                        <SelectField
+                          label={`Das (faixa ${i + 1})`}
+                          value={String(r.startHour)}
+                          onChange={(e) => setRange(i, "startHour", Number(e.target.value))}
+                        >
+                          {HOURS.slice(0, 24).map((h) => (
+                            <option key={h} value={h}>
+                              {hourLabel(h)}
+                            </option>
+                          ))}
+                        </SelectField>
+                        <SelectField
+                          label={`Até (faixa ${i + 1})`}
+                          value={String(r.endHour)}
+                          onChange={(e) => setRange(i, "endHour", Number(e.target.value))}
+                        >
+                          {HOURS.slice(1).map((h) => (
+                            <option key={h} value={h}>
+                              {h === 24 ? "24:00 (meia-noite)" : hourLabel(h)}
+                            </option>
+                          ))}
+                        </SelectField>
+                        {ranges.length > 1 ? (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            onClick={() => setRanges((cur) => cur.filter((_, j) => j !== i))}
+                            aria-label={`Remover faixa ${i + 1}`}
+                          >
+                            <X aria-hidden="true" className="size-4" />
+                            Remover
+                          </Button>
+                        ) : null}
+                      </div>
+                    ))}
+                    {ranges.length < MAX_SCHEDULE_RANGES ? (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        className="w-fit"
+                        onClick={() =>
+                          setRanges((cur) => [
+                            ...cur,
+                            {
+                              startHour: Math.min(cur.at(-1)!.endHour, 23),
+                              endHour: Math.min(cur.at(-1)!.endHour + 4, 24),
+                            },
+                          ])
+                        }
+                      >
+                        <Plus aria-hidden="true" className="size-4" />
+                        Adicionar faixa (ex.: manhã e tarde)
+                      </Button>
+                    ) : null}
+                  </div>
+                </>
+              ) : (
+                <p className="text-sm text-ink-soft">Sem marcar: roda todos os dias, o dia inteiro.</p>
+              )}
+            </>
+          ) : (
+            <p className="text-sm text-ink-soft" data-testid="horarios-aviso">
+              Com orçamento por dia, a campanha roda o dia inteiro. Para escolher dias e horários, use{" "}
+              <strong>Total da campanha</strong>: é uma regra da Meta, que só aceita programação de horários
+              com orçamento total.
+            </p>
+          )}
+        </div>
+
         <p className="rounded-lg bg-navy-50 p-3 text-sm" data-testid="gasto-maximo">
           {spend
-            ? spend.totalCents
-              ? `Gasto máximo quando for publicada: ${brl(spend.dailyCents)} por dia × ${spend.days} dias = ${brl(spend.totalCents)}.`
-              : `Gasto máximo quando for publicada: ${brl(spend.dailyCents)} por dia, sem data de término.`
+            ? budgetType === "TOTAL"
+              ? spend.days
+                ? `Gasto máximo quando for publicada: ${brl(spend.totalCents ?? 0)} no total, em ${spend.days} dias (média de ${brl(spend.dailyCents)} por dia).`
+                : "Informe o término para ver o gasto máximo."
+              : spend.totalCents
+                ? `Gasto máximo quando for publicada: ${brl(spend.dailyCents)} por dia × ${spend.days} dias = ${brl(spend.totalCents)}.`
+                : `Gasto máximo quando for publicada: ${brl(spend.dailyCents)} por dia, sem data de término.`
             : "Informe o orçamento para ver o gasto máximo."}{" "}
           Agora nada é gasto: a campanha nasce pausada.
         </p>
