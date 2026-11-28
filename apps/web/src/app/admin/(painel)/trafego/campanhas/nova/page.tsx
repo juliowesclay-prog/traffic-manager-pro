@@ -109,6 +109,11 @@ export default async function NewCampaignPage({
               help="Conta ativa e com forma de pagamento cadastrada na Meta (Configurações de pagamento)."
             />
             <Check
+              ok={ready.connected ? ready.pagePermission : false}
+              label="Permissão para anunciar pela página"
+              help="Na conexão com a Meta, autorize as páginas (pages_manage_ads). Sem ela, a Meta recusa o criativo. Reconecte em Conexão Meta."
+            />
+            <Check
               ok={ready.page}
               label="Página do Facebook ligada à conta"
               help="A página assina os anúncios. Ligue no Gerenciador de Negócios da Meta."

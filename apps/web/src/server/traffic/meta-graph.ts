@@ -40,7 +40,18 @@ function config() {
     );
 }
 
-type GraphError = { error?: { message?: string; type?: string; code?: number; fbtrace_id?: string } };
+type GraphError = {
+  error?: {
+    message?: string;
+    type?: string;
+    code?: number;
+    error_subcode?: number;
+    fbtrace_id?: string;
+    /** Textos que a Meta escreve PARA o usuário final (seguros para mostrar na tela). */
+    error_user_title?: string;
+    error_user_msg?: string;
+  };
+};
 
 async function call<T>(
   method: "GET" | "DELETE" | "POST",
@@ -71,12 +82,18 @@ async function call<T>(
   if (!res.ok || body.error) {
     const e = body.error ?? {};
     // A mensagem da Meta não vai para a tela (pode trazer detalhes internos); só código e rastreio.
-    const detail = `${method} ${path} → ${res.status} code=${e.code ?? "?"} type=${e.type ?? "?"} trace=${e.fbtrace_id ?? "?"}`;
+    const detail = `${method} ${path} → ${res.status} code=${e.code ?? "?"} sub=${e.error_subcode ?? "?"} type=${e.type ?? "?"} trace=${e.fbtrace_id ?? "?"} msg=${String(e.message ?? "").slice(0, 300)}`;
     if (e.code === 190)
       throw new MetaError("A conexão com a Meta venceu ou foi retirada. Conecte de novo.", detail, true);
     if (e.code === 4 || e.code === 17 || e.code === 613)
       throw new MetaError("A Meta limitou as consultas por agora. Tente de novo em alguns minutos.", detail);
-    throw new MetaError("A Meta recusou a operação.", detail);
+    // A Meta às vezes explica o motivo em texto feito para o usuário: esse pode ir para a tela.
+    const userMsg = [e.error_user_title, e.error_user_msg]
+      .filter((t): t is string => typeof t === "string" && !!t.trim())
+      .join(": ")
+      .replace(/\s+/g, " ")
+      .slice(0, 400);
+    throw new MetaError(userMsg ? `A Meta recusou: ${userMsg}` : "A Meta recusou a operação.", detail);
   }
   return body;
 }

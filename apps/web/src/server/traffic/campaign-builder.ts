@@ -249,7 +249,9 @@ export async function createPausedCampaign(
     if (!(e instanceof MetaError) && !(e instanceof BuildStepError)) throw e;
     const leftover =
       campaignId && !cleaned ? " A campanha ficou PAUSADA na Meta; apague no Gerenciador se quiser." : "";
-    return { ok: false, message: `${msg} (falhou na ${step.now}; nada foi ativado).${leftover}` };
+    // O envio do anúncio já explica a etapa que falhou; não repete.
+    const where = e instanceof BuildStepError ? "" : ` (falhou na ${step.now}; nada foi ativado)`;
+    return { ok: false, message: `${msg}${where}${leftover}` };
   }
 }
 
@@ -281,6 +283,7 @@ export async function metaReadiness() {
     demo: conn?.provider === "simulado",
     connected: !!conn,
     manage: !!conn?.scopes.includes("ads_management"),
+    pagePermission: !!conn?.scopes.includes("pages_manage_ads"),
     account: account
       ? { id: account.accountId, name: account.name, active: account.accountStatus === 1 }
       : null,
