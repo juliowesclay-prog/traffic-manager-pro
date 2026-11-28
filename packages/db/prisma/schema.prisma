@@ -722,27 +722,27 @@ enum CreativeOrigin {
 
 /// Criativo da biblioteca (imagem, carrossel ou vídeo). Cada alteração gera uma versão nova.
 model Creative {
-  id              String             @id @default(uuid()) @db.Uuid
-  companyId       String             @default(dbgenerated("(current_setting('app.company_id'))::uuid")) @db.Uuid
+  id              String              @id @default(uuid()) @db.Uuid
+  companyId       String              @default(dbgenerated("(current_setting('app.company_id'))::uuid")) @db.Uuid
   name            String
   kind            CreativeKind
-  status          CreativeStatus     @default(RASCUNHO)
-  origin          CreativeOrigin     @default(IMPORTADO)
-  brandId         String?            @db.Uuid
-  brand           Brand?             @relation(fields: [brandId], references: [id], onDelete: SetNull)
+  status          CreativeStatus      @default(RASCUNHO)
+  origin          CreativeOrigin      @default(IMPORTADO)
+  brandId         String?             @db.Uuid
+  brand           Brand?              @relation(fields: [brandId], references: [id], onDelete: SetNull)
   /// Campanha da Meta relacionada (opcional; id interno de meta_campaigns).
-  campaignId      String?            @db.Uuid
-  currentVersion  Int                @default(1)
+  campaignId      String?             @db.Uuid
+  currentVersion  Int                 @default(1)
   /// Versão aprovada (a aprovação vale para uma versão; versão nova volta para edição).
   approvedVersion Int?
-  approvedById    String?            @db.Uuid
+  approvedById    String?             @db.Uuid
   approvedAt      DateTime?
-  createdById     String             @db.Uuid
-  createdAt       DateTime           @default(now())
-  updatedAt       DateTime           @updatedAt
-  isDemo          Boolean            @default(false)
+  createdById     String              @db.Uuid
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
+  isDemo          Boolean             @default(false)
   /// Anúncios da Meta (id externo) que usam este criativo: enviados por aqui ou vinculados à mão (Etapa 7).
-  metaAdIds       String[]           @default([])
+  metaAdIds       String[]            @default([])
   versions        CreativeVersion[]
   videoJobs       VideoJob[]
   submissions     MetaAdSubmission[]
@@ -965,30 +965,35 @@ enum MetaCampaignBuildStatus {
 /// Campanha completa criada pelo sistema (campanha + conjunto + anúncio), SEMPRE pausada.
 /// Guarda o que foi pedido e os códigos que a Meta devolveu. Publicar é outra etapa, com aprovação.
 model MetaCampaignBuild {
-  id               String                  @id @default(uuid()) @db.Uuid
-  companyId        String                  @default(dbgenerated("(current_setting('app.company_id'))::uuid")) @db.Uuid
-  accountId        String
-  name             String
+  id                  String                  @id @default(uuid()) @db.Uuid
+  companyId           String                  @default(dbgenerated("(current_setting('app.company_id'))::uuid")) @db.Uuid
+  accountId           String
+  name                String
   /// Chave de CAMPAIGN_OBJECTIVES (TRAFEGO, CADASTROS, VENDAS, RECONHECIMENTO).
-  objective        String
-  dailyBudgetCents Int
-  startDate        String
-  endDate          String?
+  objective           String
+  /// Orçamento por dia (centavos). Nulo quando o orçamento é total.
+  dailyBudgetCents    Int?
+  /// Orçamento total da campanha (centavos). Exige término; permite dias e horários.
+  lifetimeBudgetCents Int?
+  /// Dias e horários em que roda ({days, ranges}); nulo = o tempo todo.
+  schedule            Json?
+  startDate           String
+  endDate             String?
   /// Plano do público como foi enviado (locais, idade, gênero, interesses, Advantage+).
-  audience         Json
-  audienceSummary  String
-  creativeId       String                  @db.Uuid
-  creative         Creative                @relation(fields: [creativeId], references: [id], onDelete: Restrict)
-  submissionId     String?                 @db.Uuid
-  metaCampaignId   String?
-  metaAdSetId      String?
-  metaAdId         String?
-  status           MetaCampaignBuildStatus @default(CRIANDO)
-  error            String?
-  isDemo           Boolean                 @default(false)
-  createdById      String                  @db.Uuid
-  createdAt        DateTime                @default(now())
-  finishedAt       DateTime?
+  audience            Json
+  audienceSummary     String
+  creativeId          String                  @db.Uuid
+  creative            Creative                @relation(fields: [creativeId], references: [id], onDelete: Restrict)
+  submissionId        String?                 @db.Uuid
+  metaCampaignId      String?
+  metaAdSetId         String?
+  metaAdId            String?
+  status              MetaCampaignBuildStatus @default(CRIANDO)
+  error               String?
+  isDemo              Boolean                 @default(false)
+  createdById         String                  @db.Uuid
+  createdAt           DateTime                @default(now())
+  finishedAt          DateTime?
 
   @@index([companyId, createdAt])
   @@map("meta_campaign_builds")

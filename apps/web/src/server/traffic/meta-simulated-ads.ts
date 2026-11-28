@@ -452,6 +452,12 @@ export const simulatedPublisher: MetaAdsPublisher = {
     await guard("publish");
     if (!params.campaign_id)
       throw new MetaError("A Meta recusou a operação.", "simulado: conjunto sem campanha");
+    // Mesma regra da Meta: programação de horários só com orçamento total.
+    if (params.adset_schedule && !params.lifetime_budget)
+      throw new MetaError(
+        "A Meta recusou: programação de anúncios só funciona com orçamento total.",
+        "simulado: adset_schedule sem lifetime_budget",
+      );
     const id = fakeId("120210", params.name ?? "conjunto");
     await recordPublish({ tipo: "conjunto", id, conta: accountId, ...params, status: "PAUSED" });
     return id;

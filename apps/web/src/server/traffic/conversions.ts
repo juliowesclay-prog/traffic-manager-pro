@@ -105,7 +105,13 @@ export async function collectConversions(now = new Date()): Promise<number> {
     }),
     prisma.sale.findMany({
       where: { first: true, paidAt: { gte: since }, lead: leadWhere },
-      select: { id: true, paidAt: true, amount: true, leadId: true, lead: { select: { campaignExternalId: true } } },
+      select: {
+        id: true,
+        paidAt: true,
+        amount: true,
+        leadId: true,
+        lead: { select: { campaignExternalId: true } },
+      },
       take: 2000,
     }),
   ]);
@@ -191,7 +197,7 @@ export async function sendConversions(now = new Date()): Promise<SendOutcome> {
         // Para a Meta vai o ID aleatório da linha da fila (o eventId interno contém IDs do sistema).
         eventId: e.id,
         eventTime: e.eventTime,
-        sourceUrl: a!.landingUrl ?? (process.env.APP_URL ?? "http://localhost:3300"),
+        sourceUrl: a!.landingUrl ?? process.env.APP_URL ?? "http://localhost:3300",
         fbc: fbc!,
         externalIdHash: externalIdHash(e.leadId),
         valueCents: e.valueCents,

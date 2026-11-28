@@ -56,6 +56,23 @@ export const CAMPAIGN_LIMITS = {
   ageMax: 65,
 } as const;
 
+/** Tipo de orçamento. Só o TOTAL permite escolher dias e horários (regra da Meta). */
+export const CAMPAIGN_BUDGET_TYPES = {
+  DIARIO: "Por dia",
+  TOTAL: "Total da campanha",
+} as const;
+export type CampaignBudgetType = keyof typeof CAMPAIGN_BUDGET_TYPES;
+
+/** Dias da semana no padrão da Meta (0 = domingo). */
+export const WEEKDAYS = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"] as const;
+export const MAX_SCHEDULE_RANGES = 3;
+
+/** Programação de anúncios: nos dias escolhidos, roda só nas faixas de hora (fim exclusivo, 24 = meia-noite). */
+export interface CampaignSchedule {
+  days: number[];
+  ranges: { startHour: number; endHour: number }[];
+}
+
 /** Local escolhido na busca da Meta. "pais" usa o código ISO (BR); estado e cidade usam a chave da Meta. */
 export type CampaignLocation = { type: "pais" | "estado" | "cidade"; key: string; name: string };
 export type CampaignInterest = { id: string; name: string };
@@ -63,7 +80,13 @@ export type CampaignInterest = { id: string; name: string };
 export interface CampaignPlan {
   name: string;
   objective: CampaignObjective;
-  dailyBudgetCents: Cents;
+  budgetType: CampaignBudgetType;
+  /** Preenchido quando o orçamento é por dia. */
+  dailyBudgetCents: Cents | null;
+  /** Preenchido quando o orçamento é total (exige término). */
+  lifetimeBudgetCents: Cents | null;
+  /** Dias e horários (só com orçamento total). null = o tempo todo. */
+  schedule: CampaignSchedule | null;
   /** AAAA-MM-DD. Hoje = começa quando for publicada. */
   startDate: IsoDate;
   endDate: IsoDate | null;
@@ -123,6 +146,69 @@ function interests(v: unknown): CampaignInterest[] {
   return out;
 }
 
+const hour = (v: unknown) => {
+  const n = Number(v);
+  return Number.isInteger(n) && n >= 0 && n <= 24 ? n : null;
+};
+
+/** Dias marcados (aceita lista ou JSON), sem repetição, em ordem. */
+function scheduleDays(v: unknown): number[] {
+  const out = new Set<number>();
+  for (const d of list(v)) {
+    const n = Number(d);
+    if (Number.isInteger(n) && n >= 0 && n <= 6) out.add(n);
+  }
+  return [...out].sort((a, b) => a - b);
+}
+
+function scheduleRanges(v: unknown): { startHour: number; endHour: number }[] {
+  return list(v).map((raw) => {
+    const o = raw as { startHour?: unknown; endHour?: unknown };
+    return { startHour: hour(o?.startHour) ?? -1, endHour: hour(o?.endHour) ?? -1 };
+  });
+}
+
+/** Programação de dias e horários (`scheduleOn`, `scheduleDays`, `scheduleRanges`). */
+export function parseSchedule(
+  input: Record<string, unknown>,
+): { ok: true; value: CampaignSchedule | null } | { ok: false; message: string } {
+  const on = input.scheduleOn === true || input.scheduleOn === "on" || input.scheduleOn === "true";
+  if (!on) return { ok: true, value: null };
+  const days = scheduleDays(input.scheduleDays);
+  if (!days.length)
+    return { ok: false, message: "Marque pelo menos um dia da semana para a campanha rodar." };
+  const ranges = scheduleRanges(input.scheduleRanges);
+  if (!ranges.length) return { ok: false, message: "Informe pelo menos uma faixa de horário." };
+  if (ranges.length > MAX_SCHEDULE_RANGES)
+    return { ok: false, message: `Use no máximo ${MAX_SCHEDULE_RANGES} faixas de horário.` };
+  if (ranges.some((r) => r.startHour < 0 || r.endHour < 0 || r.endHour <= r.startHour))
+    return { ok: false, message: "Em cada faixa, o horário final precisa ser depois do inicial." };
+  const sorted = [...ranges].sort((a, b) => a.startHour - b.startHour);
+  if (sorted.some((r, i) => i > 0 && r.startHour < sorted[i - 1]!.endHour))
+    return { ok: false, message: "As faixas de horário não podem se sobrepor." };
+  // Todos os dias, o dia inteiro = sem programação.
+  if (days.length === 7 && sorted.length === 1 && sorted[0]!.startHour === 0 && sorted[0]!.endHour === 24)
+    return { ok: true, value: null };
+  return { ok: true, value: { days, ranges: sorted } };
+}
+
+const hh = (h: number) => `${String(h).padStart(2, "0")}h`;
+
+/** "Seg a Sex, 08h–12h e 14h–18h" */
+export function describeSchedule(s: CampaignSchedule | null): string {
+  if (!s) return "todos os dias, o dia inteiro";
+  const consecutive = s.days.length > 2 && s.days.every((d, i) => i === 0 || d === s.days[i - 1]! + 1);
+  const days =
+    s.days.length === 7
+      ? "Todos os dias"
+      : consecutive
+        ? `${WEEKDAYS[s.days[0]!]} a ${WEEKDAYS[s.days[s.days.length - 1]!]}`
+        : s.days.map((d) => WEEKDAYS[d]).join(", ");
+  const ranges = s.ranges.map((r) => `${hh(r.startHour)}–${hh(r.endHour)}`);
+  const joined = ranges.length > 1 ? `${ranges.slice(0, -1).join(", ")} e ${ranges.at(-1)}` : ranges[0];
+  return `${days}, ${joined}`;
+}
+
 /** Confere o que veio da tela. `today` = data de hoje em São Paulo (AAAA-MM-DD). */
 export function parseCampaignPlan(
   input: Record<string, unknown>,
@@ -135,17 +221,25 @@ export function parseCampaignPlan(
   if (name.length < 3) return { ok: false, message: "Dê um nome para a campanha (3 letras ou mais)." };
 
   const objective = String(input.objective ?? "");
-  if (!(objective in CAMPAIGN_OBJECTIVES)) return { ok: false, message: "Escolha o objetivo da campanha." };
+  if (!Object.hasOwn(CAMPAIGN_OBJECTIVES, objective))
+    return { ok: false, message: "Escolha o objetivo da campanha." };
 
-  const daily = parseBRL(String(input.dailyBudget ?? ""));
-  if (daily === null) return { ok: false, message: "Informe o orçamento diário em reais (ex.: 50,00)." };
-  if (daily < CAMPAIGN_LIMITS.minDailyCents)
-    return { ok: false, message: "O orçamento diário mínimo é R$ 6,00." };
-  if (daily > CAMPAIGN_LIMITS.maxDailyCents)
+  const budgetType: CampaignBudgetType = input.budgetType === "TOTAL" ? "TOTAL" : "DIARIO";
+  const amount = parseBRL(String(input.dailyBudget ?? ""));
+  if (amount === null)
     return {
       ok: false,
-      message: "Orçamento diário acima de R$ 10.000,00. Confira o valor (o limite protege contra erro).",
+      message: `Informe o orçamento ${budgetType === "TOTAL" ? "total" : "diário"} em reais (ex.: 50,00).`,
     };
+  if (budgetType === "DIARIO") {
+    if (amount < CAMPAIGN_LIMITS.minDailyCents)
+      return { ok: false, message: "O orçamento diário mínimo é R$ 6,00." };
+    if (amount > CAMPAIGN_LIMITS.maxDailyCents)
+      return {
+        ok: false,
+        message: "Orçamento diário acima de R$ 10.000,00. Confira o valor (o limite protege contra erro).",
+      };
+  }
 
   const startDate = String(input.startDate ?? "").trim() || today;
   if (!validIso(startDate)) return { ok: false, message: "Data de início inválida." };
@@ -161,6 +255,30 @@ export function parseCampaignPlan(
       return { ok: false, message: "A campanha pode durar no máximo um ano." };
     endDate = endRaw;
   }
+  if (budgetType === "TOTAL") {
+    if (!endDate)
+      return { ok: false, message: "Com orçamento total, informe a data de término da campanha." };
+    const days = campaignDays({ startDate, endDate })!;
+    if (amount < CAMPAIGN_LIMITS.minDailyCents * days)
+      return {
+        ok: false,
+        message: `Orçamento total baixo para ${days} dias: a Meta pede no mínimo R$ 6,00 por dia (R$ ${((CAMPAIGN_LIMITS.minDailyCents * days) / 100).toFixed(2).replace(".", ",")}).`,
+      };
+    if (amount > CAMPAIGN_LIMITS.maxDailyCents * days)
+      return {
+        ok: false,
+        message:
+          "Orçamento total acima de R$ 10.000,00 por dia. Confira o valor (o limite protege contra erro).",
+      };
+  }
+  const sched = parseSchedule(input);
+  if (!sched.ok) return sched;
+  if (sched.value && budgetType !== "TOTAL")
+    return {
+      ok: false,
+      message:
+        "Para escolher dias e horários, use orçamento total da campanha: a Meta não aceita horários com orçamento diário.",
+    };
 
   const locs = locations(input.locations);
   if (!locs.length) return { ok: false, message: "Escolha pelo menos um local (país, estado ou cidade)." };
@@ -184,7 +302,7 @@ export function parseCampaignPlan(
     return { ok: false, message: "Idade entre 18 e 65 anos, com a mínima menor que a máxima." };
 
   const gender = String(input.gender ?? "TODOS");
-  if (!(gender in CAMPAIGN_GENDERS)) return { ok: false, message: "Gênero inválido." };
+  if (!Object.hasOwn(CAMPAIGN_GENDERS, gender)) return { ok: false, message: "Gênero inválido." };
 
   const ints = interests(input.interests);
   if (ints.length > CAMPAIGN_LIMITS.maxInterests)
@@ -196,7 +314,10 @@ export function parseCampaignPlan(
     value: {
       name,
       objective: objective as CampaignObjective,
-      dailyBudgetCents: daily,
+      budgetType,
+      dailyBudgetCents: budgetType === "DIARIO" ? amount : null,
+      lifetimeBudgetCents: budgetType === "TOTAL" ? amount : null,
+      schedule: sched.value,
       startDate,
       endDate,
       locations: locs,
@@ -216,10 +337,25 @@ export function campaignDays(plan: Pick<CampaignPlan, "startDate" | "endDate">):
   return Math.round(ms / 86_400_000) + 1;
 }
 
-/** Gasto máximo possível: diário × dias (null = sem término, só o diário vale). */
-export function campaignMaxSpend(plan: Pick<CampaignPlan, "dailyBudgetCents" | "startDate" | "endDate">) {
+/**
+ * Gasto máximo possível. Diário: diário × dias (null = sem término, só o diário vale).
+ * Total: o próprio total (dailyCents = média por dia).
+ */
+export function campaignMaxSpend(
+  plan: Pick<CampaignPlan, "startDate" | "endDate"> & {
+    dailyBudgetCents: Cents | null;
+    lifetimeBudgetCents?: Cents | null;
+  },
+) {
   const days = campaignDays(plan);
-  return { dailyCents: plan.dailyBudgetCents, days, totalCents: days ? days * plan.dailyBudgetCents : null };
+  if (plan.lifetimeBudgetCents != null)
+    return {
+      dailyCents: days ? Math.round(plan.lifetimeBudgetCents / days) : plan.lifetimeBudgetCents,
+      days,
+      totalCents: plan.lifetimeBudgetCents as Cents | null,
+    };
+  const daily = plan.dailyBudgetCents ?? 0;
+  return { dailyCents: daily, days, totalCents: days ? days * daily : null };
 }
 
 /** Público no formato da Meta (targeting spec). */
@@ -275,7 +411,23 @@ export function buildAdSetParams(
     name: `${plan.name} — público`.slice(0, CAMPAIGN_LIMITS.name + 10),
     campaign_id: campaignId,
     status: "PAUSED",
-    daily_budget: String(plan.dailyBudgetCents),
+    ...(plan.lifetimeBudgetCents != null
+      ? { lifetime_budget: String(plan.lifetimeBudgetCents) }
+      : { daily_budget: String(plan.dailyBudgetCents) }),
+    ...(plan.schedule
+      ? {
+          // Programação de anúncios: a Meta só aceita com orçamento total ("day_parting").
+          pacing_type: JSON.stringify(["day_parting"]),
+          adset_schedule: JSON.stringify(
+            plan.schedule.ranges.map((r) => ({
+              start_minute: r.startHour * 60,
+              end_minute: r.endHour * 60,
+              days: plan.schedule!.days,
+              timezone_type: "USER",
+            })),
+          ),
+        }
+      : {}),
     billing_event: "IMPRESSIONS",
     optimization_goal: obj.optimization,
     bid_strategy: "LOWEST_COST_WITHOUT_CAP",
@@ -314,9 +466,13 @@ export const budgetInputCents = (input: string): Cents | null => parseBRL(input)
 export interface CampaignDraftData {
   name: string;
   objective: string;
+  budgetType: CampaignBudgetType;
   dailyBudget: string;
   startDate: string;
   endDate: string;
+  scheduleOn: boolean;
+  scheduleDays: number[];
+  scheduleRanges: { startHour: number; endHour: number }[];
   locations: CampaignLocation[];
   ageMin: string;
   ageMax: string;
@@ -345,9 +501,15 @@ export function parseCampaignDraft(input: Record<string, unknown>): CampaignDraf
   return {
     name: s("name", CAMPAIGN_LIMITS.name).replace(/\s+/g, " "),
     objective: Object.hasOwn(CAMPAIGN_OBJECTIVES, s("objective", 30)) ? s("objective", 30) : "",
+    budgetType: input.budgetType === "TOTAL" ? "TOTAL" : "DIARIO",
     dailyBudget: s("dailyBudget", 20),
     startDate: date("startDate"),
     endDate: date("endDate"),
+    scheduleOn: input.scheduleOn === true || input.scheduleOn === "on",
+    scheduleDays: scheduleDays(input.scheduleDays),
+    scheduleRanges: scheduleRanges(input.scheduleRanges)
+      .filter((r) => r.startHour >= 0 && r.endHour >= 0)
+      .slice(0, MAX_SCHEDULE_RANGES),
     locations: locations(input.locations).slice(0, CAMPAIGN_LIMITS.maxLocations),
     ageMin: /^\d{2}$/.test(s("ageMin", 2)) ? s("ageMin", 2) : "",
     ageMax: /^\d{2}$/.test(s("ageMax", 2)) ? s("ageMax", 2) : "",
