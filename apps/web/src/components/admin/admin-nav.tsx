@@ -3,6 +3,7 @@
 import {
   Bot,
   Building2,
+  CirclePlus,
   LayoutDashboard,
   Link2,
   Megaphone,
@@ -22,6 +23,7 @@ import { cn } from "@tmp/ui";
 const ICONS = {
   Bot,
   Building2,
+  CirclePlus,
   LayoutDashboard,
   Link2,
   Megaphone,

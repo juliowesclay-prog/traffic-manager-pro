@@ -11,6 +11,7 @@ import {
   type MetaConversionsSender,
   type MetaInsightRow,
   type MetaObjectState,
+  type MetaTargetingOption,
 } from "./meta-gateway";
 
 /**
@@ -362,7 +363,7 @@ export const simulatedConversions: MetaConversionsSender = {
 /**
  * Criação de anúncios SIMULADA (Marketing, Etapa 6): guarda o que "foi criado" no Setting
  * "simulado.meta.anuncios_criados" (para os testes conferirem que nasceu PAUSADO e com o formato certo).
- * Falha injetável: metodos ["publish"].
+ * Falha injetável: metodos ["publish"] (tudo) ou ["upload"] (só o envio de mídia).
  */
 export const SIMULATED_PUBLISH_KEY = "simulado.meta.anuncios_criados";
 async function recordPublish(entry: Record<string, unknown>) {
@@ -389,10 +390,12 @@ export const simulatedPublisher: MetaAdsPublisher = {
   },
   async uploadImage(_token, _account, bytes, filename) {
     await guard("publish");
+    await guard("upload");
     return createHash("sha256").update(bytes).update(filename).digest("hex").slice(0, 32);
   },
   async uploadVideo(_token, _account, source) {
     await guard("publish");
+    await guard("upload");
     const v = fakeId("239100", "url" in source ? source.url : source.filename);
     return { videoId: v, thumbnailUrl: `https://scontent.fbcdn.net/demo/${v}.jpg` };
   },
@@ -404,10 +407,93 @@ export const simulatedPublisher: MetaAdsPublisher = {
   },
   async createPausedAd(_token, accountId, input) {
     await guard("publish");
-    if (!adSets().some((s) => s.id === input.adSetId))
+    if (!adSets().some((s) => s.id === input.adSetId) && !(await createdAdSetIds()).has(input.adSetId))
       throw new MetaError("A Meta recusou a operação.", `simulado: conjunto ${input.adSetId} não existe`);
     const id = fakeId("239300", input.name);
     await recordPublish({ tipo: "anuncio", id, conta: accountId, ...input, status: "PAUSED" });
     return id;
   },
+
+  async searchTargeting(_token, kind, query) {
+    await guard("publish");
+    const q = query
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase()
+      .trim();
+    if (q.length < 2) return [];
+    const plain = (t: string) =>
+      t
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .toLowerCase();
+    const pool = kind === "local" ? DEMO_LOCATIONS : DEMO_INTERESTS;
+    return pool.filter((o) => plain(o.name).includes(q)).slice(0, 15);
+  },
+  async estimateAudience(_token, _account, targeting) {
+    await guard("publish");
+    // Estimativa estável e inventada (DEMO): depende só de quantos locais e interesses.
+    const geo = (targeting.geo_locations ?? {}) as Record<string, unknown[]>;
+    const places = Object.values(geo).reduce((n, v) => n + (Array.isArray(v) ? v.length : 0), 0);
+    const country = Array.isArray(geo.countries) && geo.countries.length > 0;
+    const base = country ? 120_000_000 : places * 900_000;
+    const ints = ((targeting.flexible_spec as { interests?: unknown[] }[] | undefined)?.[0]?.interests ?? [])
+      .length;
+    const upper = Math.round(base * (ints ? 0.35 : 1));
+    return { lower: Math.round(upper * 0.85), upper };
+  },
+  async createCampaign(_token, accountId, params) {
+    await guard("publish");
+    const id = fakeId("120200", params.name ?? "campanha");
+    await recordPublish({ tipo: "campanha", id, conta: accountId, ...params, status: "PAUSED" });
+    return id;
+  },
+  async createAdSet(_token, accountId, params) {
+    await guard("publish");
+    if (!params.campaign_id)
+      throw new MetaError("A Meta recusou a operação.", "simulado: conjunto sem campanha");
+    const id = fakeId("120210", params.name ?? "conjunto");
+    await recordPublish({ tipo: "conjunto", id, conta: accountId, ...params, status: "PAUSED" });
+    return id;
+  },
+  async deleteCreatedCampaign(_token, campaignId) {
+    await guard("publish");
+    if (!(await createdIds(["campanha"])).has(campaignId))
+      throw new MetaError("A Meta recusou a operação.", `simulado: campanha ${campaignId} não existe`);
+    await recordPublish({ tipo: "situacao", id: campaignId, status: "DELETED" });
+  },
 };
+
+/** Conjuntos criados pela Nova campanha na Meta simulada (aceitam anúncios como os fixos). */
+async function createdIds(tipos = ["campanha", "conjunto", "anuncio"]): Promise<Set<string>> {
+  const cur = await prisma.setting.findUnique({ where: { key: SIMULATED_PUBLISH_KEY } });
+  const itens = ((cur?.value as { itens?: { tipo?: string; id?: string }[] } | null)?.itens ?? []).filter(
+    (i) => i.tipo && tipos.includes(i.tipo) && i.id,
+  );
+  return new Set(itens.map((i) => i.id!));
+}
+const createdAdSetIds = () => createdIds(["conjunto"]);
+
+const DEMO_LOCATIONS: MetaTargetingOption[] = [
+  { type: "estado", key: "3847", name: "Goiás", detail: "Estado" },
+  { type: "estado", key: "3843", name: "Distrito Federal", detail: "Estado" },
+  { type: "estado", key: "3866", name: "São Paulo", detail: "Estado" },
+  { type: "estado", key: "3858", name: "Rio de Janeiro", detail: "Estado" },
+  { type: "estado", key: "3851", name: "Minas Gerais", detail: "Estado" },
+  { type: "cidade", key: "251126", name: "Goiânia", detail: "Goiás" },
+  { type: "cidade", key: "250922", name: "Anápolis", detail: "Goiás" },
+  { type: "cidade", key: "251599", name: "Aparecida de Goiânia", detail: "Goiás" },
+  { type: "cidade", key: "250450", name: "Brasília", detail: "Distrito Federal" },
+  { type: "cidade", key: "269969", name: "São Paulo", detail: "São Paulo" },
+  { type: "cidade", key: "267812", name: "Rio de Janeiro", detail: "Rio de Janeiro" },
+  { type: "cidade", key: "251972", name: "Belo Horizonte", detail: "Minas Gerais" },
+];
+const DEMO_INTERESTS: MetaTargetingOption[] = [
+  { type: "interesse", key: "6003107902433", name: "Saúde", detail: "até 90.000.000 pessoas" },
+  { type: "interesse", key: "6003277229526", name: "Medicina", detail: "até 40.000.000 pessoas" },
+  { type: "interesse", key: "6003384248805", name: "Segurança do trabalho", detail: "até 3.000.000 pessoas" },
+  { type: "interesse", key: "6003349442621", name: "Empreendedorismo", detail: "até 60.000.000 pessoas" },
+  { type: "interesse", key: "6002884511422", name: "Pequenas empresas", detail: "até 50.000.000 pessoas" },
+  { type: "interesse", key: "6003020834693", name: "Recursos humanos", detail: "até 12.000.000 pessoas" },
+  { type: "interesse", key: "6003139266461", name: "Academia e fitness", detail: "até 70.000.000 pessoas" },
+];

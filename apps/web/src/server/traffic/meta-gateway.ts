@@ -198,4 +198,29 @@ export interface MetaAdsPublisher {
     accountId: string,
     input: { name: string; adSetId: string; creativeId: string },
   ): Promise<string>;
+
+  // ─── Nova campanha (Criar campanhas na Meta, Etapa 1) ───
+  /** Busca locais (estados e cidades do Brasil) ou interesses para o público. */
+  searchTargeting(token: string, kind: "local" | "interesse", query: string): Promise<MetaTargetingOption[]>;
+  /** Tamanho estimado do público (pessoas por mês); null quando a Meta não estima. */
+  estimateAudience(
+    token: string,
+    accountId: string,
+    targeting: Record<string, unknown>,
+    optimizationGoal: string,
+  ): Promise<{ lower: number; upper: number } | null>;
+  /** Cria a campanha. Os parâmetros vêm de buildCampaignParams (status PAUSED). */
+  createCampaign(token: string, accountId: string, params: Record<string, string>): Promise<string>;
+  /** Cria o conjunto. Os parâmetros vêm de buildAdSetParams (status PAUSED). */
+  createAdSet(token: string, accountId: string, params: Record<string, string>): Promise<string>;
+  /** Apaga uma campanha PAUSADA que a própria Nova campanha acabou de criar (limpeza após falha). */
+  deleteCreatedCampaign(token: string, campaignId: string): Promise<void>;
+}
+
+export interface MetaTargetingOption {
+  type: "pais" | "estado" | "cidade" | "interesse";
+  key: string;
+  name: string;
+  /** Ex.: "Goiás" para uma cidade, ou o tamanho do público de um interesse. */
+  detail: string | null;
 }

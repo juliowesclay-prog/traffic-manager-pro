@@ -1,0 +1,489 @@
+"use client";
+
+import { Plus, Rocket, Search, Users, X } from "lucide-react";
+import { useState, useTransition, type ReactNode } from "react";
+import {
+  CAMPAIGN_GENDERS,
+  CAMPAIGN_LIMITS,
+  CAMPAIGN_OBJECTIVES,
+  budgetInputCents,
+  campaignMaxSpend,
+  type CampaignInterest,
+  type CampaignLocation,
+} from "@tmp/core/meta-campaign";
+import { checkAdPolicy } from "@tmp/core/marketing-ai";
+import { META_AD_LIMITS, META_CTAS } from "@tmp/core/meta-publish";
+import { Button, Checkbox, Field, SelectField, TextAreaField } from "@tmp/ui";
+import { ResultMessage } from "@/components/forms/result-message";
+import { useServerForm } from "@/components/forms/use-server-form";
+import { createCampaignAction, estimateAction, searchTargetingAction } from "./actions";
+
+type Creative = { id: string; name: string; kind: string };
+type Page = { id: string; name: string; instagramId: string | null };
+type Option = { type: string; key: string; name: string; detail: string | null };
+
+const brl = (cents: number) => (cents / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+const AGES = Array.from({ length: CAMPAIGN_LIMITS.ageMax - CAMPAIGN_LIMITS.ageMin + 1 }, (_, i) => i + 18);
+
+function Step({ n, title, children }: { n: number; title: string; children: ReactNode }) {
+  return (
+    <fieldset className="grid gap-4 rounded-xl border border-line p-4 sm:p-5">
+      <legend className="px-2 font-display text-base font-semibold text-ink">
+        {n}. {title}
+      </legend>
+      {children}
+    </fieldset>
+  );
+}
+
+/** Busca na Meta (locais ou interesses) com lista de resultados para adicionar. */
+function Picker({
+  kind,
+  label,
+  placeholder,
+  onPick,
+  testId,
+}: {
+  kind: "local" | "interesse";
+  label: string;
+  placeholder: string;
+  onPick: (o: Option) => void;
+  testId: string;
+}) {
+  const [q, setQ] = useState("");
+  const [options, setOptions] = useState<Option[]>([]);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [pending, start] = useTransition();
+  const run = () =>
+    start(async () => {
+      const r = await searchTargetingAction(kind, q);
+      if (!r.ok) {
+        setMsg(r.message);
+        setOptions([]);
+        return;
+      }
+      setOptions(r.options);
+      setMsg(r.options.length ? null : "Nada encontrado. Tente outro nome.");
+    });
+  return (
+    <div className="grid gap-2" data-testid={testId}>
+      <div className="flex flex-wrap items-end gap-2">
+        <Field
+          label={label}
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              run();
+            }
+          }}
+          placeholder={placeholder}
+          className="min-w-56 flex-1"
+          required
+        />
+        <Button type="button" variant="secondary" onClick={run} disabled={pending || q.trim().length < 2}>
+          <Search aria-hidden="true" className="size-4" />
+          {pending ? "Buscando…" : "Buscar"}
+        </Button>
+      </div>
+      {msg ? <p className="text-sm text-ink-soft">{msg}</p> : null}
+      {options.length ? (
+        <ul className="grid gap-1 rounded-lg border border-line p-2">
+          {options.map((o) => (
+            <li key={`${o.type}:${o.key}`} className="flex items-center justify-between gap-2">
+              <span className="text-sm">
+                <strong>{o.name}</strong>
+                {o.detail ? <span className="text-ink-soft"> · {o.detail}</span> : null}
+              </span>
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => {
+                  onPick(o);
+                  setOptions((cur) => cur.filter((x) => x !== o));
+                }}
+              >
+                <Plus aria-hidden="true" className="size-4" />
+                Adicionar
+              </Button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
+  );
+}
+
+function Chips({
+  items,
+  onRemove,
+}: {
+  items: { id: string; label: string }[];
+  onRemove: (id: string) => void;
+}) {
+  if (!items.length) return null;
+  return (
+    <ul className="flex flex-wrap gap-2">
+      {items.map((i) => (
+        <li
+          key={i.id}
+          className="inline-flex items-center gap-1 rounded-full bg-navy-50 py-1 pr-1 pl-3 text-sm font-semibold"
+        >
+          {i.label}
+          <button
+            type="button"
+            onClick={() => onRemove(i.id)}
+            className="rounded-full p-1 hover:bg-line"
+            aria-label={`Remover ${i.label}`}
+          >
+            <X aria-hidden="true" className="size-3.5" />
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+export function NewCampaignForm({
+  today,
+  creatives,
+  pages,
+  pagesError,
+  hasPixel,
+  demo,
+}: {
+  today: string;
+  creatives: Creative[];
+  pages: Page[];
+  pagesError: string | null;
+  hasPixel: boolean;
+  demo: boolean;
+}) {
+  const [result, onSubmit, pending] = useServerForm(createCampaignAction);
+  const [objective, setObjective] = useState<keyof typeof CAMPAIGN_OBJECTIVES>("TRAFEGO");
+  const [locations, setLocations] = useState<CampaignLocation[]>([]);
+  const [interests, setInterests] = useState<CampaignInterest[]>([]);
+  const [budget, setBudget] = useState("");
+  const [start, setStart] = useState(today);
+  const [end, setEnd] = useState("");
+  const [pageId, setPageId] = useState(pages[0]?.id ?? "");
+  const [text, setText] = useState("");
+  const [headline, setHeadline] = useState("");
+  const [description, setDescription] = useState("");
+  const [estimate, setEstimate] = useState<string | null>(null);
+  const [estimating, startEstimate] = useTransition();
+  const page = pages.find((p) => p.id === pageId);
+  const policy = checkAdPolicy(text, headline, description);
+  const cents = budgetInputCents(budget);
+  const spend = cents
+    ? campaignMaxSpend({ dailyBudgetCents: cents, startDate: start, endDate: end || null })
+    : null;
+  const needsPixel = !!CAMPAIGN_OBJECTIVES[objective].pixelEvent;
+
+  const addLocation = (o: Option) => {
+    const type = o.type === "estado" ? "estado" : o.type === "cidade" ? "cidade" : "pais";
+    const name = o.detail && type === "cidade" ? `${o.name}, ${o.detail}` : o.name;
+    setLocations((cur) =>
+      cur.some((l) => l.type === type && l.key === o.key)
+        ? cur
+        : [...cur.filter((l) => l.type !== "pais"), { type, key: o.key, name }],
+    );
+  };
+
+  const runEstimate = (form: HTMLFormElement | null) => {
+    if (!form) return;
+    const data = new FormData(form);
+    startEstimate(async () => {
+      const r = await estimateAction(data);
+      setEstimate(
+        r.ok
+          ? `Público estimado: ${r.lower.toLocaleString("pt-BR")} a ${r.upper.toLocaleString("pt-BR")} pessoas por mês.`
+          : r.message,
+      );
+    });
+  };
+
+  return (
+    <form onSubmit={onSubmit} noValidate className="grid gap-6" data-testid="form-nova-campanha">
+      <ResultMessage result={result} />
+      <input type="hidden" name="locais" value={JSON.stringify(locations)} />
+      <input type="hidden" name="interesses" value={JSON.stringify(interests)} />
+
+      <Step n={1} title="Objetivo">
+        <Field
+          label="Nome da campanha"
+          name="nome_campanha"
+          required
+          maxLength={CAMPAIGN_LIMITS.name}
+          placeholder="Ex.: Exames admissionais — Goiânia — dezembro"
+        />
+        <div className="grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label="Objetivo da campanha">
+          {Object.entries(CAMPAIGN_OBJECTIVES).map(([k, o]) => (
+            <label
+              key={k}
+              className="flex cursor-pointer items-start gap-3 rounded-lg border border-line p-3 has-[:checked]:border-accent has-[:checked]:bg-navy-50"
+            >
+              <input
+                type="radio"
+                name="objetivo"
+                value={k}
+                checked={objective === k}
+                onChange={() => setObjective(k as keyof typeof CAMPAIGN_OBJECTIVES)}
+                className="mt-1 size-4 accent-accent"
+              />
+              <span>
+                <span className="block font-semibold">{o.label}</span>
+                <span className="block text-sm text-ink-soft">{o.hint}</span>
+              </span>
+            </label>
+          ))}
+        </div>
+        {needsPixel && !hasPixel ? (
+          <p className="rounded-lg bg-amber-50 p-3 text-sm font-semibold text-amber-900">
+            Este objetivo precisa do pixel. Informe o ID do conjunto de dados em Gestor de Tráfego ›
+            Conversões, ou use “Tráfego para o site”.
+          </p>
+        ) : null}
+      </Step>
+
+      <Step n={2} title="Público">
+        <div className="grid gap-2">
+          <Picker
+            kind="local"
+            label="Onde mostrar (estado ou cidade)"
+            placeholder="Ex.: Goiânia"
+            onPick={addLocation}
+            testId="busca-local"
+          />
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => setLocations([{ type: "pais", key: "BR", name: "Brasil inteiro" }])}
+            >
+              Usar o Brasil inteiro
+            </Button>
+          </div>
+          <Chips
+            items={locations.map((l) => ({ id: `${l.type}:${l.key}`, label: l.name }))}
+            onRemove={(id) => setLocations((cur) => cur.filter((l) => `${l.type}:${l.key}` !== id))}
+          />
+          {!locations.length ? <p className="text-sm text-ink-soft">Nenhum local escolhido ainda.</p> : null}
+        </div>
+        <div className="grid gap-4 sm:grid-cols-3">
+          <SelectField label="Idade mínima" name="idade_min" defaultValue="18">
+            {AGES.map((a) => (
+              <option key={a} value={a}>
+                {a}
+              </option>
+            ))}
+          </SelectField>
+          <SelectField label="Idade máxima" name="idade_max" defaultValue="65">
+            {AGES.map((a) => (
+              <option key={a} value={a}>
+                {a === 65 ? "65 ou mais" : a}
+              </option>
+            ))}
+          </SelectField>
+          <SelectField label="Gênero" name="genero" defaultValue="TODOS">
+            {Object.entries(CAMPAIGN_GENDERS).map(([k, v]) => (
+              <option key={k} value={k}>
+                {v}
+              </option>
+            ))}
+          </SelectField>
+        </div>
+        <div className="grid gap-2">
+          <Picker
+            kind="interesse"
+            label="Interesses (opcional: deixe vazio para público amplo)"
+            placeholder="Ex.: Saúde, Recursos humanos"
+            onPick={(o) =>
+              setInterests((cur) =>
+                cur.some((i) => i.id === o.key) || cur.length >= CAMPAIGN_LIMITS.maxInterests
+                  ? cur
+                  : [...cur, { id: o.key, name: o.name }],
+              )
+            }
+            testId="busca-interesse"
+          />
+          <Chips
+            items={interests.map((i) => ({ id: i.id, label: i.name }))}
+            onRemove={(id) => setInterests((cur) => cur.filter((i) => i.id !== id))}
+          />
+        </div>
+        <Checkbox
+          name="advantage"
+          label="Público Advantage+: deixar a Meta ampliar o público quando achar pessoas com mais chance de resultado (idade e interesses viram sugestões)."
+        />
+        <div className="flex flex-wrap items-center gap-3">
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={estimating || !locations.length}
+            onClick={(e) => runEstimate(e.currentTarget.form)}
+          >
+            <Users aria-hidden="true" className="size-4" />
+            {estimating ? "Calculando…" : "Calcular tamanho do público"}
+          </Button>
+          {estimate ? (
+            <p className="text-sm font-semibold" role="status" data-testid="estimativa">
+              {estimate}
+            </p>
+          ) : null}
+        </div>
+      </Step>
+
+      <Step n={3} title="Orçamento e datas">
+        <div className="grid gap-4 sm:grid-cols-3">
+          <Field
+            label="Orçamento diário (R$)"
+            name="orcamento"
+            required
+            inputMode="decimal"
+            placeholder="50,00"
+            value={budget}
+            onChange={(e) => setBudget(e.target.value)}
+            hint="Mínimo R$ 6,00."
+          />
+          <Field
+            label="Início"
+            name="inicio"
+            type="date"
+            required
+            min={today}
+            value={start}
+            onChange={(e) => setStart(e.target.value)}
+          />
+          <Field
+            label="Término"
+            name="fim"
+            type="date"
+            min={start}
+            value={end}
+            onChange={(e) => setEnd(e.target.value)}
+            hint="Sem término: roda até alguém pausar."
+          />
+        </div>
+        <p className="rounded-lg bg-navy-50 p-3 text-sm" data-testid="gasto-maximo">
+          {spend
+            ? spend.totalCents
+              ? `Gasto máximo quando for publicada: ${brl(spend.dailyCents)} por dia × ${spend.days} dias = ${brl(spend.totalCents)}.`
+              : `Gasto máximo quando for publicada: ${brl(spend.dailyCents)} por dia, sem data de término.`
+            : "Informe o orçamento para ver o gasto máximo."}{" "}
+          Agora nada é gasto: a campanha nasce pausada.
+        </p>
+      </Step>
+
+      <Step n={4} title="Anúncio">
+        <SelectField label="Criativo aprovado da biblioteca" name="criativo" required defaultValue="">
+          <option value="" disabled>
+            Escolha…
+          </option>
+          {creatives.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.name} ({c.kind})
+            </option>
+          ))}
+        </SelectField>
+        {pages.length ? (
+          <div className="grid gap-4 sm:grid-cols-2">
+            <SelectField
+              label="Página do Facebook"
+              name="pagina"
+              value={pageId}
+              onChange={(e) => setPageId(e.target.value)}
+            >
+              {pages.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </SelectField>
+            <SelectField
+              label="Instagram"
+              name="instagram"
+              key={pageId}
+              defaultValue={page?.instagramId ?? ""}
+            >
+              <option value="">Usar a página do Facebook</option>
+              {page?.instagramId ? <option value={page.instagramId}>{page.instagramId}</option> : null}
+            </SelectField>
+          </div>
+        ) : (
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field
+              label="ID da página do Facebook"
+              name="pagina"
+              required
+              inputMode="numeric"
+              hint={pagesError ?? "A Meta não listou páginas para esta conta."}
+            />
+            <Field label="ID da conta do Instagram" name="instagram" inputMode="numeric" />
+          </div>
+        )}
+        <Field label="Nome do anúncio" name="nome_anuncio" required maxLength={META_AD_LIMITS.name} />
+        <TextAreaField
+          label="Texto principal"
+          name="texto"
+          required
+          rows={4}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          maxLength={META_AD_LIMITS.primaryText}
+        />
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field
+            label="Título"
+            name="titulo"
+            required
+            value={headline}
+            onChange={(e) => setHeadline(e.target.value)}
+            maxLength={META_AD_LIMITS.headline}
+          />
+          <Field
+            label="Descrição"
+            name="descricao"
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            maxLength={META_AD_LIMITS.description}
+          />
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Link de destino" name="link" required type="url" placeholder="https://" />
+          <SelectField label="Chamada para ação (botão)" name="cta" defaultValue="LEARN_MORE">
+            {Object.entries(META_CTAS).map(([k, v]) => (
+              <option key={k} value={k}>
+                {v}
+              </option>
+            ))}
+          </SelectField>
+        </div>
+        {policy.length ? (
+          <div className="rounded-lg border border-amber-500 bg-amber-50 p-3 text-sm text-amber-900">
+            <p className="font-semibold">Atenção às políticas de anúncios da Meta:</p>
+            <ul className="mt-1 list-disc pl-5">
+              {policy.map((p) => (
+                <li key={p.motivo}>{p.motivo}</li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+      </Step>
+
+      <Checkbox
+        name="confirmo"
+        label="Revisei público, orçamento, texto e imagem, e as políticas de anúncios da Meta. Entendo que campanha, conjunto e anúncio serão criados PAUSADOS."
+      />
+      <Button type="submit" disabled={pending} className="w-fit">
+        <Rocket aria-hidden="true" className="size-4" />
+        {pending
+          ? "Criando na Meta…"
+          : demo
+            ? "Criar campanha pausada (DEMO)"
+            : "Criar campanha pausada na Meta"}
+      </Button>
+    </form>
+  );
+}

@@ -38,6 +38,7 @@ export const COMPANY_MODELS = new Set([
   "CanvaOAuthState",
   "AiCredential",
   "MetaAdSubmission",
+  "MetaCampaignBuild",
 ]);
 
 const COMPANY_SETTING = /^traffic\./;

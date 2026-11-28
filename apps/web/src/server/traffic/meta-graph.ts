@@ -429,6 +429,104 @@ const publisher: MetaAdsPublisher = {
     if (!r.id) throw new MetaError("A Meta não devolveu o anúncio.", "ads sem id");
     return r.id;
   },
+
+  async searchTargeting(token, kind, query) {
+    const q = query.trim().slice(0, 80);
+    if (q.length < 2) return [];
+    if (kind === "local") {
+      const r = await call<{
+        data?: { key?: string; name?: string; type?: string; region?: string; country_code?: string }[];
+      }>(
+        "GET",
+        "/search",
+        withToken(token, {
+          type: "adgeolocation",
+          q,
+          location_types: JSON.stringify(["region", "city"]),
+          country_code: "BR",
+          limit: "15",
+        }),
+      );
+      return (r.data ?? [])
+        .filter((d) => d.key && d.name && (d.type === "region" || d.type === "city"))
+        .map((d) => ({
+          type: d.type === "region" ? ("estado" as const) : ("cidade" as const),
+          key: String(d.key),
+          name: String(d.name),
+          detail: d.type === "city" ? (d.region ?? null) : "Estado",
+        }));
+    }
+    const r = await call<{
+      data?: { id?: string; name?: string; audience_size_upper_bound?: number; path?: string[] }[];
+    }>("GET", "/search", withToken(token, { type: "adinterest", q, limit: "15", locale: "pt_BR" }));
+    return (r.data ?? [])
+      .filter((d) => d.id && d.name)
+      .map((d) => ({
+        type: "interesse" as const,
+        key: String(d.id),
+        name: String(d.name),
+        detail: d.audience_size_upper_bound
+          ? `até ${metaCount(d.audience_size_upper_bound).toLocaleString("pt-BR")} pessoas`
+          : (d.path?.slice(0, -1).join(" › ") ?? null),
+      }));
+  },
+
+  async estimateAudience(token, accountId, targeting, optimizationGoal) {
+    actOk(accountId);
+    const r = await call<{
+      data?: { estimate_mau_lower_bound?: number; estimate_mau_upper_bound?: number }[];
+    }>(
+      "GET",
+      `/${accountId}/delivery_estimate`,
+      withToken(token, {
+        targeting_spec: JSON.stringify(targeting),
+        optimization_goal: optimizationGoal,
+      }),
+    );
+    const d = r.data?.[0];
+    if (!d?.estimate_mau_upper_bound) return null;
+    return {
+      lower: metaCount(d.estimate_mau_lower_bound ?? 0),
+      upper: metaCount(d.estimate_mau_upper_bound),
+    };
+  },
+
+  async createCampaign(token, accountId, params) {
+    actOk(accountId);
+    // Regra do sistema: campanha criada aqui SEMPRE nasce pausada.
+    const r = await call<{ id?: string }>(
+      "POST",
+      `/${accountId}/campaigns`,
+      withToken(token, { ...params, status: "PAUSED" }),
+    );
+    if (!r.id) throw new MetaError("A Meta não devolveu a campanha.", "campaigns sem id");
+    return r.id;
+  },
+
+  async createAdSet(token, accountId, params) {
+    actOk(accountId);
+    if (!/^\d{1,30}$/.test(params.campaign_id ?? ""))
+      throw new MetaError("Campanha inválida.", "adsets sem campaign_id");
+    const r = await call<{ id?: string }>(
+      "POST",
+      `/${accountId}/adsets`,
+      withToken(token, { ...params, status: "PAUSED" }),
+    );
+    if (!r.id) throw new MetaError("A Meta não devolveu o conjunto.", "adsets sem id");
+    return r.id;
+  },
+
+  async deleteCreatedCampaign(token, campaignId) {
+    if (!/^\d{1,30}$/.test(campaignId)) throw new MetaError("Campanha inválida.", `id=${campaignId}`);
+    // Só apaga o que ainda está pausado (nunca algo que já esteja veiculando).
+    const cur = await call<{ status?: string }>(
+      "GET",
+      `/${campaignId}`,
+      withToken(token, { fields: "status" }),
+    );
+    if (cur.status !== "PAUSED") throw new MetaError("A campanha não está pausada.", `status=${cur.status}`);
+    await call("POST", `/${campaignId}`, withToken(token, { status: "DELETED" }));
+  },
 };
 
 export const metaGraphGateway: MetaGateway = {
