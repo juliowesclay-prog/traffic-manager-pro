@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { CircleCheck, CircleHelp, CircleX, Trash2 } from "lucide-react";
+import { Trash2 } from "lucide-react";
 import {
   adsManagerUrl,
   CAMPAIGN_OBJECTIVES,
@@ -11,6 +11,7 @@ import {
   type CampaignSchedule,
 } from "@tmp/core";
 import { Button, Card } from "@tmp/ui";
+import { missingMetaSteps } from "@/components/admin/meta-setup-guide";
 import { AdminPageTitle } from "@/components/admin/page-title";
 import { requireCompanyStaff } from "@/server/auth";
 import { approvedCreatives } from "@/server/marketing/creatives";
@@ -29,20 +30,6 @@ const br = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(
 const STATUS: Record<string, string> = { CRIANDO: "Criando", CRIADA: "Criada pausada", FALHOU: "Falhou" };
 const objectiveLabel = (k: string) => CAMPAIGN_OBJECTIVES[k as CampaignObjective]?.label ?? k;
 
-function Check({ ok, label, help }: { ok: boolean | null; label: string; help: string }) {
-  const Icon = ok === true ? CircleCheck : ok === false ? CircleX : CircleHelp;
-  const tone = ok === true ? "text-saving-dark" : ok === false ? "text-red-dark" : "text-ink-soft";
-  return (
-    <li className="flex items-start gap-3">
-      <Icon aria-hidden="true" className={`mt-0.5 size-5 shrink-0 ${tone}`} />
-      <span>
-        <span className="font-semibold">{label}</span>
-        <span className="block text-sm text-ink-soft">{help}</span>
-      </span>
-    </li>
-  );
-}
-
 /** Nova campanha: campanha + conjunto (público, orçamento, datas) + anúncio, tudo PAUSADO. */
 export default async function NewCampaignPage({
   searchParams,
@@ -58,6 +45,7 @@ export default async function NewCampaignPage({
     campaignDrafts(),
     sp.rascunho ? campaignDraft(sp.rascunho) : Promise.resolve(null),
   ]);
+  const missing = missingMetaSteps(ready);
   const created = sp.criada && UUID.test(sp.criada) ? builds.find((b) => b.id === sp.criada) : undefined;
   const canCreate = ready.connected && ready.manage && !!ready.account;
   const ctx = canCreate ? await sendContext() : null;
@@ -105,47 +93,26 @@ export default async function NewCampaignPage({
           </p>
         ) : null}
 
-        <Card data-testid="primeiros-passos">
-          <h2 className="font-display text-base font-semibold text-ink">Primeiros passos na Meta</h2>
-          <p className="mt-1 text-sm text-ink-soft">
-            Feitos uma vez por empresa. Forma de pagamento e verificação da empresa ficam na Meta, porque a
-            Meta não libera isso para sistemas externos.
+        {missing.length ? (
+          <p
+            role="note"
+            className="rounded-2xl bg-amber-50 p-4 text-sm font-semibold text-amber-900"
+            data-testid="primeiros-passos-aviso"
+          >
+            Antes de criar a campanha, falta: {missing.join("; ")}.{" "}
+            <Link href="/admin/trafego#primeiros-passos" className="underline">
+              Ver o passo a passo em Conexão Meta
+            </Link>
           </p>
-          <ul className="mt-3 grid gap-3">
-            <Check
-              ok={ready.connected && ready.manage}
-              label="Meta conectada com permissão de gerenciar anúncios"
-              help="Em Configuração › Conexão Meta."
-            />
-            <Check
-              ok={ready.account ? ready.account.active : false}
-              label={
-                ready.account ? `Conta de anúncios: ${ready.account.name}` : "Conta de anúncios escolhida"
-              }
-              help="Conta ativa e com forma de pagamento cadastrada na Meta (Configurações de pagamento)."
-            />
-            <Check
-              ok={ready.connected ? ready.pagePermission : false}
-              label="Permissão para anunciar pela página"
-              help="Na conexão com a Meta, autorize as páginas (pages_manage_ads). Sem ela, a Meta recusa o criativo. Reconecte em Conexão Meta."
-            />
-            <Check
-              ok={ready.page}
-              label="Página do Facebook ligada à conta"
-              help="A página assina os anúncios. Ligue no Gerenciador de Negócios da Meta."
-            />
-            <Check
-              ok={ready.instagram}
-              label="Instagram ligado à página (opcional)"
-              help="Para o anúncio aparecer com o perfil do Instagram."
-            />
-            <Check
-              ok={ready.pixel}
-              label="Pixel (conjunto de dados) informado"
-              help="Necessário só para os objetivos Cadastros e Vendas. Em Gestor de Tráfego › Conversões."
-            />
-          </ul>
-        </Card>
+        ) : (
+          <p className="text-sm text-ink-soft" data-testid="primeiros-passos-aviso">
+            Primeiros passos na Meta conferidos. Se a Meta recusar algo (pagamento, app, página), veja o{" "}
+            <Link href="/admin/trafego#primeiros-passos" className="font-semibold underline">
+              passo a passo em Conexão Meta
+            </Link>
+            .
+          </p>
+        )}
 
         {drafts.length ? (
           <Card data-testid="rascunhos">
