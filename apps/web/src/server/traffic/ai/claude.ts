@@ -9,7 +9,7 @@ import { analysisSchema, AnalystError, type TrafficAnalyst } from "./analyst";
  * nenhum dado pessoal de cliente sai do sistema. A chave fica em ANTHROPIC_API_KEY (nunca no código).
  */
 
-export const claudeModel = () => process.env.AI_MODEL || "claude-opus-5-5";
+export const claudeModel = () => process.env.AI_MODEL || "claude-sonnet-5-5";
 
 // Texto fixo (sem datas nem números) para aproveitar o cache de prompt entre análises.
 const SYSTEM = `Você é analista de tráfego pago (Meta Ads: Facebook e Instagram) de uma empresa atendida pelo Traffic Manager Pro.
@@ -48,34 +48,6 @@ export const claudeAnalyst: TrafficAnalyst = {
   },
   analyze: (input) => analyzeWithClaude(process.env.ANTHROPIC_API_KEY, claudeModel(), input),
 };
-
-/** Analista Claude com a chave da própria empresa. */
-export const claudeAnalystWith = (apiKey: string, model: string): TrafficAnalyst => ({
-  name: "claude",
-  model,
-  analyze: (input) => analyzeWithClaude(apiKey, model, input),
-});
-
-/** Confere a chave e devolve os modelos que a conta libera. */
-export async function claudeModels(apiKey: string): Promise<string[]> {
-  try {
-    const ids: string[] = [];
-    for await (const m of anthropic(apiKey).models.list({ limit: 100 })) ids.push(m.id);
-    return ids;
-  } catch (e) {
-    if (e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError)
-      throw new AnalystError(
-        "O Claude recusou a chave. Confira se copiou a chave inteira e se ela está ativa.",
-        e.message,
-      );
-    if (e instanceof Anthropic.APIError)
-      throw new AnalystError(
-        "O Claude não respondeu ao teste. Tente de novo em instantes.",
-        `${e.status} ${e.message}`,
-      );
-    throw new AnalystError("Não foi possível falar com o Claude. Tente de novo.", String(e));
-  }
-}
 
 async function analyzeWithClaude(apiKey: string | undefined, model: string, input: AiAnalysisInput) {
   {

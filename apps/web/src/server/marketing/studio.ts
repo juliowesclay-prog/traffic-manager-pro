@@ -22,6 +22,7 @@ import {
 import type { Prisma } from "@tmp/db";
 import { audit } from "../audit";
 import { prisma } from "../db";
+import { linkCredits, refundCredits, reserveCredits } from "../ai-credits";
 import { rateLimit } from "../rate-limit";
 import { generateBackground, ImageGenError, imageProviderName } from "./ai-image";
 import { activeCopywriter, CopywriterError } from "./ai-text";
@@ -119,16 +120,37 @@ async function generate(
     if (e instanceof CopywriterError) return { ok: false, message: e.message };
     throw e;
   }
+  const charge = await reserveCredits(userId, parentId ? "estudio_ajuste" : "estudio");
+  if (!charge.ok) return charge;
   let res;
   try {
     res = await writer.write(input);
   } catch (e) {
+    await refundCredits(charge.usageId);
     if (e instanceof CopywriterError) {
       console.error("estudio-ia", e.detail ?? e.message);
       return { ok: false, message: e.message };
     }
     throw e;
   }
+  try {
+    return await saveGeneration(userId, input, brandId, parentId, writer, res, charge);
+  } catch (e) {
+    // Texto gerado mas não gravado: os créditos voltam.
+    await refundCredits(charge.usageId);
+    throw e;
+  }
+}
+
+async function saveGeneration(
+  userId: string,
+  input: StudioInput,
+  brandId: string | null,
+  parentId: string | null,
+  writer: { name: string; model: string },
+  res: Awaited<ReturnType<ReturnType<typeof activeCopywriter>["write"]>>,
+  charge: { usageId: string; credits: number },
+): Promise<StudioResult> {
   const output = reviewStudioOutput(res.output, input);
   const { ajuste: _ajuste, ...stored } = input;
   const row = await prisma.marketingGeneration.create({
@@ -156,8 +178,10 @@ async function generate(
       tokens_entrada: res.inputTokens,
       tokens_saida: res.outputTokens,
       ajuste: !!parentId,
+      creditos: charge.credits,
     },
   });
+  await linkCredits(charge.usageId, row.id);
   return { ok: true, id: row.id };
 }
 
@@ -272,24 +296,38 @@ export async function generateBackgroundAsset(
     return { ok: false, message: "A geração de imagens por IA ainda não foi configurada." };
   if (!(await rateLimit(`mkt-imagem:${userId}`, 20, 60 * 60)))
     return { ok: false, message: "Muitas imagens geradas na última hora. Aguarde um pouco." };
+  const charge = await reserveCredits(userId, "imagem");
+  if (!charge.ok) return charge;
+  let generated: { png: Uint8Array; model: string };
   try {
-    const { png, model } = await generateBackground(prompt, format as ArtFormat);
-    const stored = await storeGenerated(userId, png, "imagem-ia");
-    if (!stored.ok) return stored;
-    await audit({
-      actorId: userId,
-      action: "marketing.image_generated",
-      entity: "MediaAsset",
-      entityId: stored.asset.id,
-      after: { modelo: model, formato: format },
-    });
-    return { ok: true, id: stored.asset.id, demo: model.startsWith("simulado") };
+    generated = await generateBackground(prompt, format as ArtFormat);
   } catch (e) {
+    await refundCredits(charge.usageId);
     if (e instanceof ImageGenError) {
       console.error("imagem-ia", e.detail ?? e.message);
       return { ok: false, message: e.message };
     }
     throw e;
+  }
+  const { png, model } = generated;
+  {
+    const stored = await storeGenerated(userId, png, "imagem-ia").catch(async (e) => {
+      await refundCredits(charge.usageId);
+      throw e;
+    });
+    if (!stored.ok) {
+      await refundCredits(charge.usageId);
+      return stored;
+    }
+    await linkCredits(charge.usageId, stored.asset.id);
+    await audit({
+      actorId: userId,
+      action: "marketing.image_generated",
+      entity: "MediaAsset",
+      entityId: stored.asset.id,
+      after: { modelo: model, formato: format, creditos: charge.credits },
+    });
+    return { ok: true, id: stored.asset.id, demo: model.startsWith("simulado") };
   }
 }
 

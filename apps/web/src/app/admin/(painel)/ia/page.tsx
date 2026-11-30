@@ -1,192 +1,163 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { AI_KEY_PROVIDERS, can } from "@tmp/core";
+import { AI_FEATURES, AI_PLANS, nextMonthStart, type AiFeature } from "@tmp/core";
 import { Card } from "@tmp/ui";
 import { AdminPageTitle } from "@/components/admin/page-title";
-import { aiKeyStatus, modelsForSavedKey } from "@/server/ai-credentials";
+import { creditBalance, recentUsage, usageByFeature } from "@/server/ai-credits";
 import { requireCompanyStaff } from "@/server/auth";
-import { aiProviderName } from "@/server/traffic/ai";
-import { AiKeyForm, RemoveAiKey } from "./forms";
+import { imageProviderName } from "@/server/marketing/ai-image";
+import { transcribeProviderName } from "@/server/marketing/transcribe";
 
-export const metadata: Metadata = { title: "Inteligência artificial" };
+export const metadata: Metadata = { title: "Créditos de IA" };
 
-const when = (d: Date | null) =>
-  d
-    ? d.toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", dateStyle: "short", timeStyle: "short" })
-    : "—";
+const fmt = (n: number) => n.toLocaleString("pt-BR");
+const when = (d: Date) =>
+  d.toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", dateStyle: "short", timeStyle: "short" });
+const day = (d: Date, timeZone: string) => d.toLocaleDateString("pt-BR", { timeZone });
+const label = (f: string) => (f in AI_FEATURES ? AI_FEATURES[f as AiFeature].label : f);
 
-/** Configuração da IA da empresa: a chave de API do Claude ou do ChatGPT do próprio cliente. */
-export default async function AiSettingsPage({
-  searchParams,
-}: {
-  searchParams: Promise<{ removida?: string }>;
-}) {
-  const sp = await searchParams;
-  const { company, roles } = await requireCompanyStaff("traffic:read");
-  const canManage = can(roles, "traffic:approve");
-  const [st, platform] = [await aiKeyStatus(), aiProviderName()];
-  const models = st && canManage ? await modelsForSavedKey() : [];
+/** Créditos de IA da empresa: a IA vem incluída no plano, com cota mensal e pacotes extras. */
+export default async function AiCreditsPage() {
+  const { company } = await requireCompanyStaff("traffic:read");
+  const [b, byFeature, recent] = await Promise.all([creditBalance(), usageByFeature(), recentUsage(15)]);
+  const pct = b.monthly ? Math.min(100, Math.round((b.planUsed / b.monthly) * 100)) : 100;
+  const renews = day(nextMonthStart(new Date(), company.timezone), company.timezone);
+  const off: Partial<Record<AiFeature, boolean>> = {
+    imagem: !imageProviderName(),
+    transcricao: !transcribeProviderName(),
+  };
+  const low = b.available === 0 ? "zero" : pct >= 80 && b.extraLeft === 0 ? "baixo" : null;
 
   return (
     <>
       <AdminPageTitle
-        title="Inteligência artificial"
-        subtitle={`Conecte o Claude ou o ChatGPT de ${company.name} para usar a IA analista. O uso é pago direto na conta da sua empresa.`}
+        title="Créditos de IA"
+        subtitle={`A inteligência artificial já vem incluída no plano de ${company.name}. Cada uso consome créditos da cota do mês.`}
       />
       <div className="grid gap-6">
-        {sp.removida && !st ? (
-          <p role="status" className="rounded-2xl bg-saving-50 p-4 text-lg font-bold text-saving-dark">
-            Chave removida. A empresa volta a usar a IA da plataforma, se estiver ligada.
+        <Card data-testid="creditos-saldo">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 className="font-display text-base font-semibold text-ink">
+              Plano {AI_PLANS[b.plan].label} · {fmt(b.monthly)} créditos por mês
+            </h2>
+            <p className="text-sm text-ink-soft">Renova em {renews}</p>
+          </div>
+          <p className="mt-3 font-display text-3xl font-bold text-ink" data-testid="creditos-disponiveis">
+            {fmt(b.available)}{" "}
+            <span className="text-base font-semibold text-ink-soft">créditos disponíveis</span>
           </p>
-        ) : null}
-        <Card data-testid="ia-situacao">
-          <h2 className="font-display text-base font-semibold text-ink">Situação</h2>
-          {st ? (
-            <p className="mt-2">
-              Usando a <strong>chave da sua empresa</strong>: {AI_KEY_PROVIDERS[st.provider].label}, modelo{" "}
-              <strong>{st.model}</strong>, chave terminada em <strong>…{st.keyHint}</strong> (testada em{" "}
-              {when(st.lastTestedAt)}).
+          <div
+            className="mt-3 h-3 w-full overflow-hidden rounded-full bg-canvas"
+            role="progressbar"
+            aria-label="Cota do mês usada"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={pct}
+          >
+            <div
+              className={`h-full rounded-full ${pct >= 90 ? "bg-red" : pct >= 70 ? "bg-amber-500" : "bg-accent"}`}
+              style={{ width: `${pct}%` }}
+            />
+          </div>
+          <p className="mt-2 text-sm text-ink-soft">
+            Cota do mês: {fmt(b.planUsed)} de {fmt(b.monthly)} usados ({pct}%) · Pacotes extras:{" "}
+            {fmt(b.extraLeft)} créditos (não vencem)
+          </p>
+          {low ? (
+            <p
+              role="status"
+              className="mt-3 rounded-lg bg-amber-50 p-3 text-sm font-semibold text-amber-900"
+              data-testid="creditos-alerta"
+            >
+              {low === "zero"
+                ? `Os créditos acabaram. As funções de IA voltam em ${renews}, quando a cota renova. Se precisar antes, peça um pacote extra ou a troca de plano ao suporte.`
+                : "Mais de 80% da cota do mês já foi usada. Se precisar de mais, peça um pacote extra ou a troca de plano ao suporte."}
             </p>
-          ) : platform ? (
-            <p className="mt-2">
-              Usando a <strong>IA da plataforma</strong>
-              {platform === "simulado" ? " (simulada — DEMO)" : ""}. Se preferir, cadastre a chave da sua
-              empresa abaixo; o custo passa a ser cobrado direto na sua conta do Claude ou da OpenAI.
-            </p>
-          ) : (
-            <p className="mt-2 rounded-lg bg-amber-50 p-3 font-semibold text-amber-900">
-              Nenhuma IA ligada. Cadastre abaixo a chave de API do Claude ou do ChatGPT da sua empresa.
-            </p>
-          )}
-          <ul className="mt-3 grid list-disc gap-1 pl-5 text-sm text-ink-soft">
-            <li>A chave fica cifrada e nunca aparece de novo na tela, nem para a nossa equipe.</li>
-            <li>
-              Só vão para a IA números dos anúncios e nomes de campanhas. Nenhum dado pessoal de cliente.
-            </li>
-            <li>
-              Usada na{" "}
-              <Link href="/admin/trafego/ia" className="font-semibold text-accent-text underline">
-                IA analista
-              </Link>
-              . A IA só sugere; nada é alterado na Meta sem uma pessoa aprovar.
-            </li>
-          </ul>
+          ) : null}
         </Card>
 
-        {!st ? (
-          <Card data-testid="ia-como-funciona">
-            <h2 className="font-display text-base font-semibold text-ink">
-              Como funciona (leva uns 10 minutos)
-            </h2>
-            <ol className="mt-3 grid gap-3 sm:grid-cols-3">
-              {[
-                [
-                  "Escolha a IA",
-                  "Claude ou ChatGPT. Os dois funcionam bem; escolha a que a empresa já conhece.",
-                ],
-                ["Gere a chave", "Na conta de desenvolvedor da IA, com cartão e um limite de gasto mensal."],
-                ["Cole e teste", "O sistema testa a chave e a IA analista passa a usar a sua conta."],
-              ].map(([t, d], i) => (
-                <li key={t} className="rounded-xl bg-canvas p-4">
-                  <p className="font-display text-2xl font-bold text-accent-text">{i + 1}</p>
-                  <p className="font-semibold text-ink">{t}</p>
-                  <p className="text-sm text-ink-soft">{d}</p>
+        <Card data-testid="creditos-tabela">
+          <h2 className="font-display text-base font-semibold text-ink">Quanto cada ação usa</h2>
+          <table className="mt-3 w-full text-left text-sm">
+            <caption className="sr-only">Créditos por ação</caption>
+            <thead className="text-ink-soft">
+              <tr>
+                <th scope="col" className="py-2">
+                  Ação
+                </th>
+                <th scope="col" className="py-2 text-right">
+                  Créditos
+                </th>
+                <th scope="col" className="py-2 text-right">
+                  Usos neste mês
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {(Object.keys(AI_FEATURES) as AiFeature[]).map((f) => {
+                const used = byFeature.find((u) => u.feature === f);
+                return (
+                  <tr key={f} className="border-t border-line">
+                    <td className="py-2">
+                      {AI_FEATURES[f].label}
+                      {off[f] ? <span className="text-ink-soft"> (em breve)</span> : null}
+                    </td>
+                    <td className="py-2 text-right">
+                      {AI_FEATURES[f].credits} por {AI_FEATURES[f].unit}
+                    </td>
+                    <td className="py-2 text-right">
+                      {used ? `${fmt(used.count)} (${fmt(used.credits)} créditos)` : "—"}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+          <p className="mt-3 text-sm text-ink-soft">
+            Se a IA falhar, os créditos voltam automaticamente. Nada é cobrado à parte: a IA está incluída na
+            mensalidade.
+          </p>
+        </Card>
+
+        <Card data-testid="creditos-historico">
+          <h2 className="font-display text-base font-semibold text-ink">Últimos usos</h2>
+          {recent.length === 0 ? (
+            <p className="mt-2 text-sm text-ink-soft">Nenhum uso de IA ainda.</p>
+          ) : (
+            <ul className="mt-2 grid gap-1 text-sm">
+              {recent.map((u) => (
+                <li key={u.id} className="flex flex-wrap justify-between gap-2 border-t border-line py-2">
+                  <span>
+                    {when(u.createdAt)} · {label(u.feature)}
+                  </span>
+                  <span className={u.refundedAt ? "text-ink-soft line-through" : "font-semibold"}>
+                    {u.refundedAt ? `${u.credits} (devolvidos)` : `−${u.credits}`}
+                  </span>
                 </li>
               ))}
-            </ol>
-            <p className="mt-4 text-sm font-semibold text-ink">Antes de começar, tenha em mãos:</p>
-            <ul className="mt-1 grid list-disc gap-1 pl-5 text-sm text-ink-soft">
-              <li>Um e-mail da empresa para criar a conta de desenvolvedor.</li>
-              <li>Um cartão de crédito internacional (a cobrança é em dólar).</li>
-              <li>O valor máximo que a empresa aceita gastar por mês com IA.</li>
             </ul>
-          </Card>
-        ) : null}
-
-        <Card data-testid="ia-custos">
-          <h2 className="font-display text-base font-semibold text-ink">Quanto custa</h2>
-          <ul className="mt-2 grid list-disc gap-1 pl-5 text-sm">
-            <li>
-              Você paga <strong>só o que usar</strong>, direto para a Anthropic (Claude) ou para a OpenAI
-              (ChatGPT). Não há mensalidade da IA no Traffic Manager Pro.
-            </li>
-            <li>
-              Cada análise da IA analista custa, em média, <strong>menos de US$ 0,10</strong> (estimativa;
-              varia com o modelo e o tamanho da conta de anúncios).
-            </li>
-            <li>
-              Exemplo: 2 análises por dia, por um mês, ficam em torno de <strong>US$ 3 a US$ 6</strong>.
-            </li>
-            <li>
-              Defina um <strong>limite mensal</strong> na conta da IA: se ele for atingido, a análise para de
-              funcionar até o mês virar, sem cobrança extra.
-            </li>
-          </ul>
-          <p className="mt-2 text-sm text-ink-soft">
-            Preços oficiais:{" "}
-            <a
-              href={AI_KEY_PROVIDERS.claude.pricingUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="font-semibold text-accent-text underline"
-            >
-              Claude
-            </a>
-            {" · "}
-            <a
-              href={AI_KEY_PROVIDERS.openai.pricingUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="font-semibold text-accent-text underline"
-            >
-              ChatGPT
-            </a>
-          </p>
+          )}
         </Card>
 
-        {canManage ? (
-          <Card>
-            <h2 className="font-display text-base font-semibold text-ink">
-              {st ? "Trocar a chave ou o modelo" : "Cadastrar a chave da sua empresa"}
-            </h2>
-            <div className="mt-4">
-              <AiKeyForm current={st ? { provider: st.provider, model: st.model } : null} models={models} />
-            </div>
-            {st ? (
-              <div className="mt-6 border-t border-line pt-4">
-                <RemoveAiKey />
-              </div>
-            ) : null}
-          </Card>
-        ) : (
-          <Card>
-            <p>Só o Gestor de tráfego ou o Superadministrador cadastra a chave da IA.</p>
-          </Card>
-        )}
-
-        <Card data-testid="ia-duvidas">
+        <Card>
           <h2 className="font-display text-base font-semibold text-ink">Dúvidas frequentes</h2>
           <div className="mt-2 grid gap-2 text-sm">
             {[
               [
-                "Já pago o ChatGPT Plus ou o Claude Pro. Serve?",
-                "Não. Essas assinaturas são para uso no site e no aplicativo. Sistemas como este só se conectam pela conta de desenvolvedor (API), que é cobrada à parte, por uso.",
+                "Preciso ter conta no ChatGPT ou no Claude?",
+                "Não. A IA já está incluída no Traffic Manager Pro e roda na nossa conta. Você não configura nada e não recebe cobrança separada.",
               ],
               [
-                "A chave fica segura?",
-                "Sim. Ela é guardada cifrada, nunca volta a aparecer na tela e apenas o Gestor de tráfego ou o Superadministrador pode trocar ou remover.",
+                "O que acontece quando os créditos acabam?",
+                "As funções de IA ficam pausadas até a cota renovar no dia 1º. O restante do sistema continua funcionando normalmente.",
+              ],
+              [
+                "Os créditos que sobram passam para o mês seguinte?",
+                "A cota do plano renova todo mês e não acumula. Os pacotes extras não vencem e só são usados depois que a cota do mês acaba.",
               ],
               [
                 "Que dados vão para a IA?",
-                "Só números dos anúncios (gasto, cliques, vendas) e nomes de campanhas. Nenhum dado pessoal de cliente.",
-              ],
-              [
-                "A IA pode mexer nos meus anúncios?",
-                "Não. Ela só sugere. Pausar, reativar ou mudar orçamento sempre passa por uma pessoa, e aumentar gasto precisa de aprovação.",
-              ],
-              [
-                'Apareceu "chave recusada" ou "sem créditos". E agora?',
-                "Confira se copiou a chave inteira e se a conta tem créditos. Se precisar, gere uma chave nova e cole de novo.",
+                "Só números dos anúncios e os textos e imagens que você pede para criar. Nenhum dado pessoal de cliente.",
               ],
             ].map(([q, a]) => (
               <details key={q} className="rounded-xl border border-line p-3">
@@ -195,6 +166,13 @@ export default async function AiSettingsPage({
               </details>
             ))}
           </div>
+          <p className="mt-3 text-sm">
+            Ver as análises em{" "}
+            <Link href="/admin/trafego/ia" className="font-semibold text-accent-text underline">
+              IA analista
+            </Link>
+            .
+          </p>
         </Card>
       </div>
     </>

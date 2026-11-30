@@ -49,8 +49,9 @@ async function main() {
   for (const c of COMPANIES) {
     const row = await prisma.company.upsert({
       where: { slug: c.slug },
-      update: {},
-      create: { ...c, isDemo: true },
+      // Empresas DEMO no plano maior, para os testes não esgotarem os créditos de IA.
+      update: { aiPlan: "avancado" },
+      create: { ...c, isDemo: true, aiPlan: "avancado" },
     });
     companyIds.set(c.slug, row.id);
   }

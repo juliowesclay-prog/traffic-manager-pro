@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { grantExtraCredits, setCompanyPlan } from "@/server/ai-credits";
 import { requireStaff } from "@/server/auth";
 import {
   createApiKey,
@@ -14,14 +15,20 @@ import {
 
 const str = (v: FormDataEntryValue | null, max = 200) => (typeof v === "string" ? v.slice(0, max) : "");
 
-export async function createCompanyAction(_: CompanyResult | undefined, form: FormData): Promise<CompanyResult> {
+export async function createCompanyAction(
+  _: CompanyResult | undefined,
+  form: FormData,
+): Promise<CompanyResult> {
   const { user } = await requireStaff("companies:manage");
   const r = await createCompany(user.id, str(form.get("name"), 80));
   revalidatePath("/admin", "layout");
   return r;
 }
 
-export async function manageCompanyAction(_: CompanyResult | undefined, form: FormData): Promise<CompanyResult> {
+export async function manageCompanyAction(
+  _: CompanyResult | undefined,
+  form: FormData,
+): Promise<CompanyResult> {
   const { user } = await requireStaff("companies:manage");
   const companyId = str(form.get("companyId"), 40);
   const op = str(form.get("op"), 20);
@@ -38,7 +45,16 @@ export async function manageCompanyAction(_: CompanyResult | undefined, form: Fo
               ? await setCompanyStatus(user.id, companyId, false)
               : op === "reactivate"
                 ? await setCompanyStatus(user.id, companyId, true)
-                : ({ ok: false, message: "Operação desconhecida." } as const);
+                : op === "ai-plan"
+                  ? await setCompanyPlan(user.id, companyId, str(form.get("plan"), 20))
+                  : op === "ai-credits"
+                    ? await grantExtraCredits(
+                        user.id,
+                        companyId,
+                        Number(str(form.get("credits"), 10)),
+                        str(form.get("note")),
+                      )
+                    : ({ ok: false, message: "Operação desconhecida." } as const);
   revalidatePath(`/admin/empresas/${companyId}`);
   revalidatePath("/admin", "layout");
   return r;
