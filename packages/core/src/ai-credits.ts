@@ -40,20 +40,28 @@ export function creditCost(feature: AiFeature, qty = 1): number {
 export const videoMinutes = (durationMs: number | null | undefined) =>
   Math.max(1, Math.ceil((durationMs ?? 0) / 60_000));
 
+/** Deslocamento do fuso (ms) num instante, só com Intl (não depende do fuso do servidor). */
+function offsetMs(at: Date, timeZone: string): number {
+  const name =
+    new Intl.DateTimeFormat("en-US", { timeZone, timeZoneName: "longOffset" })
+      .formatToParts(at)
+      .find((p) => p.type === "timeZoneName")?.value ?? "GMT";
+  const m = /GMT([+-])(\d{2}):?(\d{2})?/.exec(name);
+  if (!m) return 0;
+  const sign = m[1] === "-" ? -1 : 1;
+  return sign * (Number(m[2]) * 60 + Number(m[3] ?? 0)) * 60_000;
+}
+
 /** Início do mês corrente no fuso da empresa (padrão São Paulo), como instante UTC. */
 export function monthStart(now: Date, timeZone = "America/Sao_Paulo"): Date {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone,
-    year: "numeric",
-    month: "2-digit",
-  }).formatToParts(now);
+  const parts = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit" }).formatToParts(
+    now,
+  );
   const y = Number(parts.find((p) => p.type === "year")!.value);
   const m = Number(parts.find((p) => p.type === "month")!.value);
-  // Meia-noite local do dia 1: acha o deslocamento do fuso nesse instante.
-  const guess = new Date(Date.UTC(y, m - 1, 1, 12));
-  const local = new Date(guess.toLocaleString("en-US", { timeZone }));
-  const offsetMs = local.getTime() - guess.getTime();
-  return new Date(Date.UTC(y, m - 1, 1) - offsetMs);
+  const utcMidnight = Date.UTC(y, m - 1, 1);
+  // Meia-noite local do dia 1 = meia-noite UTC menos o deslocamento do fuso naquele momento.
+  return new Date(utcMidnight - offsetMs(new Date(utcMidnight), timeZone));
 }
 
 /** Primeiro dia do mês seguinte (quando a cota renova). */

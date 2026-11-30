@@ -10,7 +10,7 @@ import {
   type VideoEditSpec,
 } from "@tmp/core";
 import { prisma as base, type Prisma } from "@tmp/db";
-import { linkCredits, refundCreditsFor, reserveCredits } from "../ai-credits";
+import { refundCredits, refundCreditsFor, reserveCredits } from "../ai-credits";
 import { audit } from "../audit";
 import { prisma } from "../db";
 import { rateLimit } from "../rate-limit";
@@ -63,17 +63,24 @@ export async function requestTranscription(userId: string, creativeId: string): 
     where: { creativeId, kind: "TRANSCREVER", status: { in: ["NA_FILA", "PROCESSANDO"] } },
   });
   if (pending) return { ok: false, message: "A transcrição deste vídeo já está na fila." };
-  const charge = await reserveCredits(userId, "transcricao", videoMinutes(src.asset.durationMs));
+  const jobId = randomUUID();
+  const charge = await reserveCredits(userId, "transcricao", videoMinutes(src.asset.durationMs), jobId);
   if (!charge.ok) return charge;
-  const job = await prisma.videoJob.create({
-    data: {
-      kind: "TRANSCREVER",
-      creativeId,
-      sourceAssetId: src.asset.id,
-      spec: {},
-      createdById: userId,
-    } as Prisma.VideoJobUncheckedCreateInput,
-  });
+  const job = await prisma.videoJob
+    .create({
+      data: {
+        id: jobId,
+        kind: "TRANSCREVER",
+        creativeId,
+        sourceAssetId: src.asset.id,
+        spec: {},
+        createdById: userId,
+      } as Prisma.VideoJobUncheckedCreateInput,
+    })
+    .catch(async (e) => {
+      await refundCredits(charge.usageId);
+      throw e;
+    });
   await audit({
     actorId: userId,
     action: "marketing.video_transcribe_requested",
@@ -81,7 +88,6 @@ export async function requestTranscription(userId: string, creativeId: string): 
     entityId: job.id,
     after: { creditos: charge.credits },
   });
-  await linkCredits(charge.usageId, job.id);
   return {
     ok: true,
     message: "Transcrição na fila. As legendas aparecem aqui quando ficarem prontas.",
@@ -106,17 +112,24 @@ export async function requestEdit(
   if (!(await rateLimit(`mkt-video:${userId}`, 30, 60 * 60)))
     return { ok: false, message: "Muitos pedidos de vídeo na última hora." };
   const spec: VideoEditSpec = { ...p.spec, brandId: src.creative.brandId };
-  const charge = await reserveCredits(userId, "video", spec.formats.length);
+  const jobId = randomUUID();
+  const charge = await reserveCredits(userId, "video", spec.formats.length, jobId);
   if (!charge.ok) return charge;
-  const job = await prisma.videoJob.create({
-    data: {
-      kind: "EDITAR",
-      creativeId,
-      sourceAssetId: src.asset.id,
-      spec: spec as unknown as Prisma.InputJsonValue,
-      createdById: userId,
-    } as Prisma.VideoJobUncheckedCreateInput,
-  });
+  const job = await prisma.videoJob
+    .create({
+      data: {
+        id: jobId,
+        kind: "EDITAR",
+        creativeId,
+        sourceAssetId: src.asset.id,
+        spec: spec as unknown as Prisma.InputJsonValue,
+        createdById: userId,
+      } as Prisma.VideoJobUncheckedCreateInput,
+    })
+    .catch(async (e) => {
+      await refundCredits(charge.usageId);
+      throw e;
+    });
   await audit({
     actorId: userId,
     action: "marketing.video_edit_requested",
@@ -129,7 +142,6 @@ export async function requestEdit(
       creditos: charge.credits,
     },
   });
-  await linkCredits(charge.usageId, job.id);
   return {
     ok: true,
     message: `Edição na fila (${spec.formats.length} formato${spec.formats.length > 1 ? "s" : ""}).`,

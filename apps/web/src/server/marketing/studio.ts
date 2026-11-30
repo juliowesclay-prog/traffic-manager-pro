@@ -133,6 +133,24 @@ async function generate(
     }
     throw e;
   }
+  try {
+    return await saveGeneration(userId, input, brandId, parentId, writer, res, charge);
+  } catch (e) {
+    // Texto gerado mas não gravado: os créditos voltam.
+    await refundCredits(charge.usageId);
+    throw e;
+  }
+}
+
+async function saveGeneration(
+  userId: string,
+  input: StudioInput,
+  brandId: string | null,
+  parentId: string | null,
+  writer: { name: string; model: string },
+  res: Awaited<ReturnType<ReturnType<typeof activeCopywriter>["write"]>>,
+  charge: { usageId: string; credits: number },
+): Promise<StudioResult> {
   const output = reviewStudioOutput(res.output, input);
   const { ajuste: _ajuste, ...stored } = input;
   const row = await prisma.marketingGeneration.create({
@@ -280,9 +298,23 @@ export async function generateBackgroundAsset(
     return { ok: false, message: "Muitas imagens geradas na última hora. Aguarde um pouco." };
   const charge = await reserveCredits(userId, "imagem");
   if (!charge.ok) return charge;
+  let generated: { png: Uint8Array; model: string };
   try {
-    const { png, model } = await generateBackground(prompt, format as ArtFormat);
-    const stored = await storeGenerated(userId, png, "imagem-ia");
+    generated = await generateBackground(prompt, format as ArtFormat);
+  } catch (e) {
+    await refundCredits(charge.usageId);
+    if (e instanceof ImageGenError) {
+      console.error("imagem-ia", e.detail ?? e.message);
+      return { ok: false, message: e.message };
+    }
+    throw e;
+  }
+  const { png, model } = generated;
+  {
+    const stored = await storeGenerated(userId, png, "imagem-ia").catch(async (e) => {
+      await refundCredits(charge.usageId);
+      throw e;
+    });
     if (!stored.ok) {
       await refundCredits(charge.usageId);
       return stored;
@@ -296,13 +328,6 @@ export async function generateBackgroundAsset(
       after: { modelo: model, formato: format, creditos: charge.credits },
     });
     return { ok: true, id: stored.asset.id, demo: model.startsWith("simulado") };
-  } catch (e) {
-    await refundCredits(charge.usageId);
-    if (e instanceof ImageGenError) {
-      console.error("imagem-ia", e.detail ?? e.message);
-      return { ok: false, message: e.message };
-    }
-    throw e;
   }
 }
 

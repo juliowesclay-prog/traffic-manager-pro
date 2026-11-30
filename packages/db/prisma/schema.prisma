@@ -1053,6 +1053,7 @@ model AiUsage {
   refundedAt  DateTime?
 
   @@index([companyId, createdAt])
+  @@index([refId])
   @@map("ai_usage")
 }
 

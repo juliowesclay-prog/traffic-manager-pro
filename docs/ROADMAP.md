@@ -31,11 +31,12 @@ Cópia do módulo Gestor de Tráfego do Prosed+ Saúde, sem alterar o original.
   - Etapa 7: Desempenho (por criativo e por tipo, com vendas reais e período citado).
   - Pendente de contratação/autorização: Cloudflare R2, chave da OpenAI, chave da Anthropic, servidor de vídeo, app do Canva e app real da Meta com ads_management.
 
-## IA do próprio cliente (28/11/2026, aguardando aprovação do merge)
-- Configuração › Inteligência artificial: cada empresa cadastra a chave de API do Claude ou do ChatGPT (passo a passo
-  na tela, teste antes de salvar, chave cifrada, só os 4 últimos caracteres visíveis, auditoria). Tem prioridade sobre a
-  IA da plataforma; removendo, volta para a da plataforma. Só Gestor e Superadmin alteram. Usada na IA analista.
-- Login e senha do ChatGPT/Claude não são usados: os serviços não permitem e a assinatura comum não dá acesso por API.
+## Créditos de IA incluídos no plano (30/11/2026, aguardando aprovação do merge)
+- Decisão do CEO: a IA roda só na conta da plataforma, incluída na mensalidade. Sai a chave própria do cliente
+  (a tabela ai_credentials ficou no banco, sem uso, até aprovação para apagar).
+- Cota mensal por plano (Essencial 300, Profissional 1.000, Avançado 3.000), consumo por ação, bloqueio ao zerar,
+  devolução automática quando a IA falha e pacotes extras que não vencem (lançados pelo superadmin).
+- Tela Configuração › Créditos de IA; plano e pacotes no cadastro da empresa. Detalhes em docs/CREDITOS-IA.md.
 
 ## Criar campanhas na Meta pelo sistema (plano aprovado em 28/11/2026)
 Plano: campanha, público, orçamento e anúncios feitos no Traffic Manager Pro, sem abrir a Meta. Ficam na Meta

@@ -34,10 +34,14 @@ CREATE TABLE "ai_credit_grants" (
 CREATE INDEX "ai_usage_companyId_createdAt_idx" ON "ai_usage"("companyId", "createdAt");
 
 -- CreateIndex
+CREATE INDEX "ai_usage_refId_idx" ON "ai_usage"("refId");
+
+-- CreateIndex
 CREATE INDEX "ai_credit_grants_companyId_idx" ON "ai_credit_grants"("companyId");
 
 
 -- Travas escritas à mão: planos e ações conhecidos, créditos coerentes.
+-- Ação nova de IA exige migration que troque o CHECK de "feature".
 ALTER TABLE "companies" ADD CONSTRAINT "companies_ai_plan_check" CHECK ("aiPlan" IN ('essencial', 'profissional', 'avancado'));
 ALTER TABLE "ai_usage" ADD CONSTRAINT "ai_usage_feature_check" CHECK ("feature" IN ('analise', 'estudio', 'estudio_ajuste', 'imagem', 'transcricao', 'video'));
 ALTER TABLE "ai_usage" ADD CONSTRAINT "ai_usage_credits_check" CHECK ("credits" > 0 AND "fromPlan" >= 0 AND "fromExtra" >= 0 AND "fromPlan" + "fromExtra" = "credits");

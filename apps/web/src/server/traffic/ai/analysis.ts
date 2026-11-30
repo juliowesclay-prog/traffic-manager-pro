@@ -17,7 +17,8 @@ import { audit } from "@/server/audit";
 import { currentCompanyId } from "@/server/tenant";
 import { rateLimit } from "@/server/rate-limit";
 import { trafficDashboard } from "../dashboard";
-import { linkCredits, refundCredits, reserveCredits } from "@/server/ai-credits";
+import { randomUUID } from "node:crypto";
+import { refundCredits, refundCreditsFor, reserveCredits } from "@/server/ai-credits";
 import { AnalystError, resolveAnalyst } from "./index";
 
 /**
@@ -124,23 +125,30 @@ export async function runAnalysis(userId: string, days: number): Promise<Analysi
   if (!(await rateLimit(`ia-analise:conta:${built.accountId}`, AI_LIMITS.perAccountPerDay, 86_400)))
     return { ok: false, message: "Limite diário de análises atingido. Tente amanhã." };
 
-  // Libera análise presa (servidor reiniciado no meio).
-  await prisma.trafficAnalysis.updateMany({
-    where: {
-      accountId: built.accountId,
-      status: "EXECUTANDO",
-      createdAt: { lt: new Date(Date.now() - AI_LIMITS.staleMinutes * 60_000) },
-    },
-    data: { status: "ERRO", error: "Interrompida.", finishedAt: new Date() },
-  });
+  // Libera análise presa (servidor reiniciado no meio) e devolve os créditos dela.
+  const staleWhere = {
+    accountId: built.accountId,
+    status: "EXECUTANDO" as const,
+    createdAt: { lt: new Date(Date.now() - AI_LIMITS.staleMinutes * 60_000) },
+  };
+  const stale = await prisma.trafficAnalysis.findMany({ where: staleWhere, select: { id: true } });
+  if (stale.length) {
+    await prisma.trafficAnalysis.updateMany({
+      where: { ...staleWhere, id: { in: stale.map((a) => a.id) } },
+      data: { status: "ERRO", error: "Interrompida.", finishedAt: new Date() },
+    });
+    for (const a of stale) await refundCreditsFor(a.id);
+  }
 
   const { analyst } = resolved;
-  const charge = await reserveCredits(userId, "analise");
+  const analysisId = randomUUID();
+  const charge = await reserveCredits(userId, "analise", 1, analysisId);
   if (!charge.ok) return charge;
   let row;
   try {
     row = await prisma.trafficAnalysis.create({
       data: {
+        id: analysisId,
         accountId: built.accountId,
         periodDays: days,
         provider: analyst.name,
@@ -156,7 +164,6 @@ export async function runAnalysis(userId: string, days: number): Promise<Analysi
       return { ok: false, message: "Já existe uma análise em andamento. Aguarde terminar." };
     throw e;
   }
-  await linkCredits(charge.usageId, row.id);
 
   let reviewed: ReviewedAnalysis | null = null;
   let error: string | null = null;
