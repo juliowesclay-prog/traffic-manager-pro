@@ -6,7 +6,7 @@ import type { ArtFormat } from "@tmp/core";
 /**
  * Gerador de FOTOS de fundo por IA (Etapa 2). A arte em si (texto, logomarca, cores) é desenhada pelo
  * nosso servidor; a IA só cria a imagem, sem texto.
- * IMAGE_PROVIDER: "openai" (OPENAI_API_KEY; modelo IMAGE_MODEL, padrão gpt-image-1; imagens com uso
+ * IMAGE_PROVIDER: "openai" (OPENAI_API_KEY; modelo IMAGE_MODEL, padrão gpt-image-2.5-sunburst; imagens com uso
  * comercial permitido pelos termos da OpenAI) ou "simulado" (degradê DEMO, só fora de produção).
  */
 
@@ -27,7 +27,8 @@ export function imageProviderName(): "openai" | "simulado" | null {
   return null;
 }
 
-export const imageModel = () => process.env.IMAGE_MODEL || "gpt-image-1";
+// gpt-image-1 foi desligado pela OpenAI em 23/10/2026; o substituto indicado é o gpt-image-2.5-sunburst.
+export const imageModel = () => process.env.IMAGE_MODEL || "gpt-image-2.5-sunburst";
 
 const SIZE: Record<ArtFormat, "1024x1024" | "1024x1536"> = {
   quadrado: "1024x1024",
@@ -77,7 +78,7 @@ export async function generateBackground(
     throw new ImageGenError("Não foi possível falar com o gerador de imagens. Tente de novo.", String(e));
   }
   const body = (await res.json().catch(() => ({}))) as {
-    data?: { b64_json?: string }[];
+    data?: { b64_json?: string; url?: string }[];
     error?: { message?: string; code?: string };
   };
   if (!res.ok) {
@@ -101,10 +102,16 @@ export async function generateBackground(
       `${res.status} ${body.error?.message}`,
     );
   }
-  const b64 = body.data?.[0]?.b64_json;
-  if (!b64)
-    throw new ImageGenError("O gerador de imagens respondeu sem imagem. Tente de novo.", "sem b64_json");
+  const item = body.data?.[0];
+  let raw: Buffer | null = item?.b64_json ? Buffer.from(item.b64_json, "base64") : null;
+  // Alguns modelos devolvem um link temporário em vez da imagem em base64.
+  if (!raw && item?.url?.startsWith("https://")) {
+    const img = await fetch(item.url, { signal: AbortSignal.timeout(60_000) }).catch(() => null);
+    if (img?.ok) raw = Buffer.from(await img.arrayBuffer());
+  }
+  if (!raw)
+    throw new ImageGenError("O gerador de imagens respondeu sem imagem. Tente de novo.", "sem imagem");
   // Regrava como PNG limpo (remove metadados).
-  const png = await sharp(Buffer.from(b64, "base64")).png().toBuffer();
+  const png = await sharp(raw).png().toBuffer();
   return { png: new Uint8Array(png), model: imageModel() };
 }

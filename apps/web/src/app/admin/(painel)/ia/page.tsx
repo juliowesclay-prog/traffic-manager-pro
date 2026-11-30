@@ -5,6 +5,8 @@ import { Card } from "@tmp/ui";
 import { AdminPageTitle } from "@/components/admin/page-title";
 import { creditBalance, recentUsage, usageByFeature } from "@/server/ai-credits";
 import { requireCompanyStaff } from "@/server/auth";
+import { imageProviderName } from "@/server/marketing/ai-image";
+import { transcribeProviderName } from "@/server/marketing/transcribe";
 
 export const metadata: Metadata = { title: "Créditos de IA" };
 
@@ -20,6 +22,10 @@ export default async function AiCreditsPage() {
   const [b, byFeature, recent] = await Promise.all([creditBalance(), usageByFeature(), recentUsage(15)]);
   const pct = b.monthly ? Math.min(100, Math.round((b.planUsed / b.monthly) * 100)) : 100;
   const renews = day(nextMonthStart(new Date(), company.timezone), company.timezone);
+  const off: Partial<Record<AiFeature, boolean>> = {
+    imagem: !imageProviderName(),
+    transcricao: !transcribeProviderName(),
+  };
   const low = b.available === 0 ? "zero" : pct >= 80 && b.extraLeft === 0 ? "baixo" : null;
 
   return (
@@ -92,7 +98,10 @@ export default async function AiCreditsPage() {
                 const used = byFeature.find((u) => u.feature === f);
                 return (
                   <tr key={f} className="border-t border-line">
-                    <td className="py-2">{AI_FEATURES[f].label}</td>
+                    <td className="py-2">
+                      {AI_FEATURES[f].label}
+                      {off[f] ? <span className="text-ink-soft"> (em breve)</span> : null}
+                    </td>
                     <td className="py-2 text-right">
                       {AI_FEATURES[f].credits} por {AI_FEATURES[f].unit}
                     </td>

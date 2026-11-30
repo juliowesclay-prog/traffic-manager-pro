@@ -1017,25 +1017,6 @@ model MetaCampaignDraft {
   @@map("meta_campaign_drafts")
 }
 
-/// Chave de API de IA da PRÓPRIA empresa (Claude ou ChatGPT). Sem ela, usa a IA da plataforma.
-/// A chave fica cifrada; a tela só mostra os 4 últimos caracteres.
-model AiCredential {
-  id           String    @id @default(uuid()) @db.Uuid
-  companyId    String    @unique @default(dbgenerated("(current_setting('app.company_id'))::uuid")) @db.Uuid
-  /// "claude" ou "openai".
-  provider     String
-  keyEnc       String
-  keyHint      String
-  model        String
-  lastTestedAt DateTime?
-  createdById  String    @db.Uuid
-  updatedById  String    @db.Uuid
-  createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @updatedAt
-
-  @@map("ai_credentials")
-}
-
 /// Consumo de créditos de IA. Reservado antes da chamada; se a IA falhar, refundedAt devolve os créditos.
 model AiUsage {
   id          String    @id @default(uuid()) @db.Uuid
