@@ -141,6 +141,8 @@ model Company {
   status    CompanyStatus   @default(ATIVA)
   timezone  String          @default("America/Sao_Paulo")
   isDemo    Boolean         @default(false)
+  /// Plano de créditos de IA (essencial, profissional, avancado). Ver @tmp/core ai-credits.
+  aiPlan    String          @default("essencial")
   createdAt DateTime        @default(now())
   updatedAt DateTime        @updatedAt
   members   CompanyMember[]
@@ -1032,4 +1034,37 @@ model AiCredential {
   updatedAt    DateTime  @updatedAt
 
   @@map("ai_credentials")
+}
+
+/// Consumo de créditos de IA. Reservado antes da chamada; se a IA falhar, refundedAt devolve os créditos.
+model AiUsage {
+  id          String    @id @default(uuid()) @db.Uuid
+  companyId   String    @default(dbgenerated("(current_setting('app.company_id'))::uuid")) @db.Uuid
+  /// analise, estudio, estudio_ajuste, imagem, transcricao, video.
+  feature     String
+  credits     Int
+  /// Parte tirada da cota do mês e parte tirada dos pacotes extras.
+  fromPlan    Int
+  fromExtra   Int
+  /// Registro relacionado (análise, geração, arquivo, tarefa de vídeo).
+  refId       String?
+  createdById String    @db.Uuid
+  createdAt   DateTime  @default(now())
+  refundedAt  DateTime?
+
+  @@index([companyId, createdAt])
+  @@map("ai_usage")
+}
+
+/// Pacote extra de créditos lançado pelo superadministrador. Não vence.
+model AiCreditGrant {
+  id          String   @id @default(uuid()) @db.Uuid
+  companyId   String   @db.Uuid
+  credits     Int
+  note        String
+  createdById String   @db.Uuid
+  createdAt   DateTime @default(now())
+
+  @@index([companyId])
+  @@map("ai_credit_grants")
 }

@@ -1,8 +1,6 @@
 import "server-only";
-import { companyAiKey } from "@/server/ai-credentials";
 import { AnalystError, type TrafficAnalyst } from "./analyst";
-import { claudeAnalyst, claudeAnalystWith } from "./claude";
-import { openaiAnalystWith } from "./openai";
+import { claudeAnalyst } from "./claude";
 import { simulatedAnalyst } from "./simulated";
 
 /** AI_PROVIDER: "claude" (com ANTHROPIC_API_KEY) ou "simulado" (só fora de produção). Sem valor = desligada. */
@@ -23,39 +21,11 @@ export function activeAnalyst(): TrafficAnalyst {
   );
 }
 
-export type AnalystSource = "empresa" | "plataforma";
-
-/**
- * Analista da empresa aberta: a chave da própria empresa (Claude ou ChatGPT) tem prioridade;
- * sem ela, a IA da plataforma. null = nenhuma IA disponível.
- */
-export async function resolveAnalyst(): Promise<{
-  analyst: TrafficAnalyst;
-  source: AnalystSource;
-  demo: boolean;
-} | null> {
-  const own = await companyAiKey();
-  if (own) {
-    // Modo de teste (nunca em produção): a chave DEMO usa as regras simuladas, com o nome do provedor.
-    if (
-      process.env.AI_KEY_TEST_MODE === "simulado" &&
-      process.env.APP_ENV !== "production" &&
-      own.key.endsWith("DEMOOK")
-    )
-      return {
-        analyst: { ...simulatedAnalyst, name: own.provider, model: own.model },
-        source: "empresa",
-        demo: true,
-      };
-    const analyst =
-      own.provider === "claude"
-        ? claudeAnalystWith(own.key, own.model)
-        : openaiAnalystWith(own.key, own.model);
-    return { analyst, source: "empresa", demo: false };
-  }
+/** Analista da plataforma (a IA roda na conta da plataforma, paga com os créditos do plano). */
+export async function resolveAnalyst(): Promise<{ analyst: TrafficAnalyst; demo: boolean } | null> {
   const name = aiProviderName();
   if (!name) return null;
-  return { analyst: activeAnalyst(), source: "plataforma", demo: name === "simulado" };
+  return { analyst: activeAnalyst(), demo: name === "simulado" };
 }
 
 export { AnalystError };

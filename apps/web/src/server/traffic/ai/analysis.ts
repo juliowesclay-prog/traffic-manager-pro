@@ -17,6 +17,7 @@ import { audit } from "@/server/audit";
 import { currentCompanyId } from "@/server/tenant";
 import { rateLimit } from "@/server/rate-limit";
 import { trafficDashboard } from "../dashboard";
+import { linkCredits, refundCredits, reserveCredits } from "@/server/ai-credits";
 import { AnalystError, resolveAnalyst } from "./index";
 
 /**
@@ -134,6 +135,8 @@ export async function runAnalysis(userId: string, days: number): Promise<Analysi
   });
 
   const { analyst } = resolved;
+  const charge = await reserveCredits(userId, "analise");
+  if (!charge.ok) return charge;
   let row;
   try {
     row = await prisma.trafficAnalysis.create({
@@ -148,10 +151,12 @@ export async function runAnalysis(userId: string, days: number): Promise<Analysi
       },
     });
   } catch (e) {
+    await refundCredits(charge.usageId);
     if ((e as { code?: string }).code === "P2002")
       return { ok: false, message: "Já existe uma análise em andamento. Aguarde terminar." };
     throw e;
   }
+  await linkCredits(charge.usageId, row.id);
 
   let reviewed: ReviewedAnalysis | null = null;
   let error: string | null = null;
@@ -168,6 +173,7 @@ export async function runAnalysis(userId: string, days: number): Promise<Analysi
     else if (e.detail) console.error("[ia-analista]", e.detail);
     error = e instanceof AnalystError ? e.message : "Erro inesperado na análise. Tente de novo.";
   }
+  if (!reviewed) await refundCredits(charge.usageId);
   await prisma.trafficAnalysis.update({
     where: { id: row.id },
     data: {
@@ -187,7 +193,7 @@ export async function runAnalysis(userId: string, days: number): Promise<Analysi
       periodo: days,
       provedor: analyst.name,
       modelo: analyst.model,
-      ia: resolved.source,
+      creditos: reviewed ? charge.credits : 0,
       ...(reviewed
         ? { sugestoes: reviewed.sugestoes.length, descartadas: reviewed.descartadas.length }
         : { erro: error }),

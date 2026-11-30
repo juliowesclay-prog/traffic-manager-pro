@@ -2,7 +2,8 @@
 
 import { KeyRound, Plus } from "lucide-react";
 import type { ReactNode } from "react";
-import { Button, Field } from "@tmp/ui";
+import { AI_PLANS, EXTRA_PACKS } from "@tmp/core/ai-credits";
+import { Button, Field, SelectField } from "@tmp/ui";
 import { ResultMessage } from "@/components/forms/result-message";
 import { useServerForm } from "@/components/forms/use-server-form";
 import type { CompanyResult } from "@/server/company";
@@ -95,6 +96,35 @@ export function CreateKeyForm({ companyId }: { companyId: string }) {
   return (
     <ManageCompanyForm companyId={companyId} op="key-create" label="Gerar chave" variant="primary">
       <Field label="Nome da integração (ex.: Site, Loja, CRM)" name="name" required autoComplete="off" />
+    </ManageCompanyForm>
+  );
+}
+
+export function AiPlanForm({ companyId, plan }: { companyId: string; plan: string }) {
+  return (
+    <ManageCompanyForm companyId={companyId} op="ai-plan" label="Salvar plano">
+      <SelectField label="Plano de créditos de IA" name="plan" defaultValue={plan}>
+        {Object.entries(AI_PLANS).map(([k, v]) => (
+          <option key={k} value={k}>
+            {v.label} ({v.monthlyCredits.toLocaleString("pt-BR")} créditos/mês)
+          </option>
+        ))}
+      </SelectField>
+    </ManageCompanyForm>
+  );
+}
+
+export function ExtraCreditsForm({ companyId }: { companyId: string }) {
+  return (
+    <ManageCompanyForm companyId={companyId} op="ai-credits" label="Lançar créditos extras" variant="primary">
+      <SelectField label="Pacote extra" name="credits" defaultValue={String(EXTRA_PACKS[1])}>
+        {EXTRA_PACKS.map((n) => (
+          <option key={n} value={n}>
+            {n.toLocaleString("pt-BR")} créditos
+          </option>
+        ))}
+      </SelectField>
+      <Field label="Motivo (ex.: pacote vendido, nº do pedido)" name="note" required autoComplete="off" />
     </ManageCompanyForm>
   );
 }

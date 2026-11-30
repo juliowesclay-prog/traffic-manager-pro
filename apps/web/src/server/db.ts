@@ -37,6 +37,8 @@ export const COMPANY_MODELS = new Set([
   "CanvaConnection",
   "CanvaOAuthState",
   "AiCredential",
+  "AiUsage",
+  "AiCreditGrant",
   "MetaAdSubmission",
   "MetaCampaignBuild",
   "MetaCampaignDraft",

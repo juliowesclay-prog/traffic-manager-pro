@@ -5,10 +5,12 @@ import {
   CREATIVE_KIND_LABELS,
   parseVideoSpec,
   VIDEO_FORMATS,
+  videoMinutes,
   type CaptionSegment,
   type VideoEditSpec,
 } from "@tmp/core";
 import { prisma as base, type Prisma } from "@tmp/db";
+import { linkCredits, refundCreditsFor, reserveCredits } from "../ai-credits";
 import { audit } from "../audit";
 import { prisma } from "../db";
 import { rateLimit } from "../rate-limit";
@@ -61,6 +63,8 @@ export async function requestTranscription(userId: string, creativeId: string): 
     where: { creativeId, kind: "TRANSCREVER", status: { in: ["NA_FILA", "PROCESSANDO"] } },
   });
   if (pending) return { ok: false, message: "A transcrição deste vídeo já está na fila." };
+  const charge = await reserveCredits(userId, "transcricao", videoMinutes(src.asset.durationMs));
+  if (!charge.ok) return charge;
   const job = await prisma.videoJob.create({
     data: {
       kind: "TRANSCREVER",
@@ -75,7 +79,9 @@ export async function requestTranscription(userId: string, creativeId: string): 
     action: "marketing.video_transcribe_requested",
     entity: "VideoJob",
     entityId: job.id,
+    after: { creditos: charge.credits },
   });
+  await linkCredits(charge.usageId, job.id);
   return {
     ok: true,
     message: "Transcrição na fila. As legendas aparecem aqui quando ficarem prontas.",
@@ -100,6 +106,8 @@ export async function requestEdit(
   if (!(await rateLimit(`mkt-video:${userId}`, 30, 60 * 60)))
     return { ok: false, message: "Muitos pedidos de vídeo na última hora." };
   const spec: VideoEditSpec = { ...p.spec, brandId: src.creative.brandId };
+  const charge = await reserveCredits(userId, "video", spec.formats.length);
+  if (!charge.ok) return charge;
   const job = await prisma.videoJob.create({
     data: {
       kind: "EDITAR",
@@ -114,8 +122,14 @@ export async function requestEdit(
     action: "marketing.video_edit_requested",
     entity: "VideoJob",
     entityId: job.id,
-    after: { formatos: spec.formats, legendas: spec.captions.enabled, silencio: spec.removeSilence },
+    after: {
+      formatos: spec.formats,
+      legendas: spec.captions.enabled,
+      silencio: spec.removeSilence,
+      creditos: charge.credits,
+    },
   });
+  await linkCredits(charge.usageId, job.id);
   return {
     ok: true,
     message: `Edição na fila (${spec.formats.length} formato${spec.formats.length > 1 ? "s" : ""}).`,
@@ -129,6 +143,7 @@ export async function cancelJob(userId: string, id: string): Promise<VideoResult
     data: { status: "CANCELADO", finishedAt: new Date() },
   });
   if (r.count !== 1) return { ok: false, message: "Só dá para cancelar o que ainda não começou." };
+  await refundCreditsFor(id);
   await audit({ actorId: userId, action: "marketing.video_cancelled", entity: "VideoJob", entityId: id });
   return { ok: true, message: "Pedido cancelado." };
 }
@@ -210,8 +225,16 @@ export async function claimJob(worker: string): Promise<ClaimedJob | null> {
     update: { value: { at: new Date().toISOString(), worker } },
   });
   // Tarefas que estouraram as tentativas viram falha (o servidor caiu várias vezes nelas).
-  await base.$executeRaw`UPDATE video_jobs SET status = 'FALHOU', error = 'O servidor de vídeo parou no meio várias vezes.', "finishedAt" = now(), "lockedBy" = NULL, "leaseUntil" = NULL
-    WHERE status = 'PROCESSANDO' AND "leaseUntil" < now() AND attempts >= ${MAX_ATTEMPTS}`;
+  const stale = await base.$queryRaw<
+    { id: string }[]
+  >`UPDATE video_jobs SET status = 'FALHOU', error = 'O servidor de vídeo parou no meio várias vezes.', "finishedAt" = now(), "lockedBy" = NULL, "leaseUntil" = NULL
+    WHERE status = 'PROCESSANDO' AND "leaseUntil" < now() AND attempts >= ${MAX_ATTEMPTS} RETURNING id`;
+  // Créditos dessas tarefas voltam para as empresas.
+  if (stale.length)
+    await base.aiUsage.updateMany({
+      where: { refId: { in: stale.map((r) => r.id) }, refundedAt: null },
+      data: { refundedAt: new Date() },
+    });
   const rows = await base.$queryRaw<{ id: string; companyId: string }[]>`
     UPDATE video_jobs SET status = 'PROCESSANDO', "lockedBy" = ${worker}, "leaseUntil" = now() + make_interval(secs => ${LEASE_MS / 1000}),
       attempts = attempts + 1, "startedAt" = COALESCE("startedAt", now()), progress = 0, "updatedAt" = now()
@@ -303,6 +326,7 @@ async function finishFailed(id: string, error: string) {
       leaseUntil: null,
     },
   });
+  await refundCreditsFor(id);
 }
 
 /** Tarefa reservada por este servidor (confere dono e situação). Executa no contexto da empresa dela. */
@@ -403,6 +427,7 @@ export async function completeEdit(id: string, worker: string) {
       else errors.push(`${format}: ${r.message}`);
     }
     const ok = created.length > 0;
+    if (!ok) await refundCreditsFor(id);
     await prisma.videoJob.updateMany({
       where: { id },
       data: {

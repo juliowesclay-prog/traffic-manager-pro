@@ -5,8 +5,9 @@ import { ROLE_LABELS, type Role } from "@tmp/core";
 import { prisma } from "@tmp/db";
 import { Card } from "@tmp/ui";
 import { AdminPageTitle } from "@/components/admin/page-title";
+import { balanceOfCompany } from "@/server/ai-credits";
 import { requireStaff } from "@/server/auth";
-import { CreateKeyForm, GrantAccessForm, ManageCompanyForm } from "../forms";
+import { AiPlanForm, CreateKeyForm, ExtraCreditsForm, GrantAccessForm, ManageCompanyForm } from "../forms";
 
 export const metadata: Metadata = { title: "Empresa" };
 
@@ -28,6 +29,7 @@ export default async function CompanyPage({ params }: { params: Promise<{ id: st
   });
   if (!company) notFound();
   const keys = company.apiKeys;
+  const credits = await balanceOfCompany(company.id);
   return (
     <>
       <AdminPageTitle
@@ -106,6 +108,20 @@ export default async function CompanyPage({ params }: { params: Promise<{ id: st
             ))}
           </ul>
           <CreateKeyForm companyId={company.id} />
+        </Card>
+        <Card className="grid gap-4 p-6" data-testid="empresa-creditos">
+          <h2 className="font-display text-base font-semibold text-ink">Créditos de IA</h2>
+          <p>
+            Disponíveis: <strong>{credits.available.toLocaleString("pt-BR")}</strong> · cota do mês{" "}
+            {credits.planUsed.toLocaleString("pt-BR")} de {credits.monthly.toLocaleString("pt-BR")} usados ·
+            extras {credits.extraLeft.toLocaleString("pt-BR")}
+          </p>
+          <AiPlanForm companyId={company.id} plan={company.aiPlan} />
+          <ExtraCreditsForm companyId={company.id} />
+          <p className="text-sm text-ink-soft">
+            A cobrança do pacote é feita fora do sistema. Aqui só se lança o crédito, com registro na
+            auditoria.
+          </p>
         </Card>
         <Card className="grid gap-4 p-6">
           <h2 className="font-display text-base font-semibold text-ink">Situação</h2>

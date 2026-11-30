@@ -4,7 +4,7 @@ import { AI_CONFIDENCE, AI_SUGGESTION_TYPES, type AiAnalysisInput, type AiAnalys
 
 /** Analista de tráfego: recebe só números agregados e devolve diagnóstico e sugestões. */
 export interface TrafficAnalyst {
-  name: "claude" | "openai" | "simulado";
+  name: "claude" | "simulado";
   model: string;
   analyze(input: AiAnalysisInput): Promise<{
     output: AiAnalysisOutput;

@@ -1,7 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ShieldCheck, TrendingUp } from "lucide-react";
-import { AI_SUGGESTION_LABELS, AI_SUGGESTION_TO_ACTION, can, type ReviewedAnalysis } from "@tmp/core";
+import {
+  AI_FEATURES,
+  AI_SUGGESTION_LABELS,
+  AI_SUGGESTION_TO_ACTION,
+  can,
+  type ReviewedAnalysis,
+} from "@tmp/core";
 import { Card, cn } from "@tmp/ui";
 import { AdminPageTitle } from "@/components/admin/page-title";
 import { requireCompanyStaff } from "@/server/auth";
@@ -56,14 +62,7 @@ export default async function TrafficAiPage({
 
       {!provider ? (
         <Card className="mt-6">
-          <p className="text-base">
-            A IA analista ainda não foi configurada. Cadastre a chave de API do Claude ou do ChatGPT da sua
-            empresa em{" "}
-            <Link href="/admin/ia" className="font-bold text-navy underline">
-              Inteligência artificial
-            </Link>
-            .
-          </p>
+          <p className="text-base">A IA analista ainda não foi ligada na plataforma. Fale com o suporte.</p>
         </Card>
       ) : !account ? (
         <Card className="mt-6">
@@ -85,13 +84,10 @@ export default async function TrafficAiPage({
             </p>
           ) : null}
           <p className="mt-4 text-sm text-ink-soft" data-testid="ia-em-uso">
-            IA em uso:{" "}
-            {resolved?.source === "empresa"
-              ? `${resolved.analyst.name === "openai" ? "ChatGPT" : "Claude"} da sua empresa (${resolved.analyst.model})`
-              : "IA da plataforma"}
+            Cada análise usa {AI_FEATURES.analise.credits} créditos de IA do plano
             {resolved?.demo ? " · DEMO" : ""} ·{" "}
             <Link href="/admin/ia" className="font-semibold text-accent-text underline">
-              trocar
+              ver saldo
             </Link>
           </p>
           {canManage ? (
